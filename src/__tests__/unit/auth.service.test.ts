@@ -90,6 +90,25 @@ describe("AuthService", () => {
       ).rejects.toThrow(ConflictError);
       expect(mockPrismaUser.create).not.toHaveBeenCalled();
     });
+
+    it("should register with minimal valid fields", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(null);
+      (bcrypt.hash as any).mockResolvedValue("hashed");
+      mockPrismaUser.create.mockResolvedValue({
+        id: "user-2",
+        email: "a@b.co",
+        name: "A",
+        role: "USER",
+      });
+
+      const result = await service.register({
+        email: "a@b.co",
+        password: "x",
+        name: "A",
+      });
+      expect(result.id).toBe("user-2");
+      expect(result.role).toBe("USER");
+    });
   });
 
   describe("login", () => {
