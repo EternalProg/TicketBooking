@@ -130,6 +130,29 @@ describe("EventsService", () => {
       const result = await service.list({ page: 3, limit: 10 });
       expect(result.pagination).toEqual({ page: 3, limit: 10, total: 25, totalPages: 3 });
     });
+
+    it("should filter by date range", async () => {
+      mockRedis.getCachedEventList.mockResolvedValue(null);
+      mockPrismaEvent.findMany.mockResolvedValue([]);
+      mockPrismaEvent.count.mockResolvedValue(0);
+
+      await service.list({
+        page: 1,
+        limit: 10,
+        dateFrom: "2026-06-01T00:00:00Z",
+        dateTo: "2026-07-01T00:00:00Z",
+      });
+      expect(mockPrismaEvent.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            date: {
+              gte: new Date("2026-06-01T00:00:00Z"),
+              lte: new Date("2026-07-01T00:00:00Z"),
+            },
+          }),
+        }),
+      );
+    });
   });
 
   describe("getById", () => {
