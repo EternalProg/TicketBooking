@@ -1,5 +1,5 @@
 import Fastify from "fastify";
-import type { AppDependencies } from "./app-contracts.js";
+import type { AppDependencies } from "./types/contracts.js";
 import { API_PREFIX } from "./config/constants.js";
 import { registerCors } from "./plugins/cors.js";
 import { registerSwagger } from "./plugins/swagger.js";

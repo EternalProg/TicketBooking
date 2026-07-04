@@ -1,18 +1,20 @@
 import { beforeAll, beforeEach, afterAll } from "vitest";
 import { buildApp } from "../../app.js";
 import type {
-  AdminBookingResponse,
   AdminServiceContract,
   AppDependencies,
   AuthServiceContract,
-  BookingResponse,
   BookingsServiceContract,
-  EventResponse,
   EventsServiceContract,
   HealthServiceContract,
-  Role,
   TokenBlacklist,
-} from "../../app-contracts.js";
+} from "../../types/contracts.js";
+import type {
+  AdminBookingResponse,
+  BookingResponse,
+  EventResponse,
+  Role,
+} from "../../types/responses.js";
 import type { FastifyInstance } from "fastify";
 import {
   generateAccessToken,

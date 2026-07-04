@@ -1,5 +1,5 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
-import type { BookingsServiceContract } from "../../app-contracts.js";
+import type { BookingsServiceContract } from "../../types/contracts.js";
 import type { BookingError } from "./bookings.service.js";
 import type { z } from "zod";
 import type {

@@ -1,5 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
-import type { AdminServiceContract } from "../../app-contracts.js";
+import type { AdminServiceContract } from "../../types/contracts.js";
 
 export class AdminService implements AdminServiceContract {
   async getStats() {

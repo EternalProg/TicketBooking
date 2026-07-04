@@ -1,5 +1,5 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
-import type { AuthServiceContract } from "../../app-contracts.js";
+import type { AuthServiceContract } from "../../types/contracts.js";
 import { UnauthorizedError, ConflictError } from "./auth.service.js";
 import type { z } from "zod";
 import type {

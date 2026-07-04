@@ -1,5 +1,5 @@
 import { prisma } from "../../lib/prisma.js";
-import type { EventsServiceContract } from "../../app-contracts.js";
+import type { EventsServiceContract } from "../../types/contracts.js";
 import {
   cacheEventList,
   getCachedEventList,

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AdminController } from "./admin.controller.js";
-import type { AdminServiceContract } from "../../app-contracts.js";
+import type { AdminServiceContract } from "../../types/contracts.js";
 import { statsResponseSchema } from "./admin.schema.js";
 import { toJsonSchema } from "../../lib/schema-helper.js";
 import { authorize } from "../../middleware/authorize.js";

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { EventsController } from "./events.controller.js";
-import type { EventsServiceContract } from "../../app-contracts.js";
+import type { EventsServiceContract } from "../../types/contracts.js";
 import {
   createEventBodySchema,
   createEventResponseSchema,

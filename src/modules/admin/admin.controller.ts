@@ -1,5 +1,5 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
-import type { AdminServiceContract } from "../../app-contracts.js";
+import type { AdminServiceContract } from "../../types/contracts.js";
 
 export class AdminController {
   constructor(private service: AdminServiceContract) {}
