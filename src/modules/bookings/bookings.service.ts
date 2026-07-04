@@ -1,6 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import { invalidateEventCache } from "../../lib/redis.js";
-import type { BookingsServiceContract } from "../../app-contracts.js";
+import type { BookingsServiceContract } from "../../types/contracts.js";
 import { BookingStatus, type Prisma } from "../../generated/prisma/client.js";
 
 export class BookingsService implements BookingsServiceContract {

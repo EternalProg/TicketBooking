@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AuthController } from "./auth.controller.js";
-import type { AuthServiceContract } from "../../app-contracts.js";
+import type { AuthServiceContract } from "../../types/contracts.js";
 import {
   registerBodySchema,
   registerResponseSchema,

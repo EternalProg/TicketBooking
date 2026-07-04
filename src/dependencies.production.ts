@@ -4,7 +4,7 @@ import type {
   AppDependencies,
   HealthServiceContract,
   TokenBlacklist,
-} from "./app-contracts.js";
+} from "./types/contracts.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { EventsService } from "./modules/events/events.service.js";
 import { BookingsService } from "./modules/bookings/bookings.service.js";

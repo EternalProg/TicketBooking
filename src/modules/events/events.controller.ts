@@ -1,5 +1,5 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
-import type { EventsServiceContract } from "../../app-contracts.js";
+import type { EventsServiceContract } from "../../types/contracts.js";
 import type { z } from "zod";
 import type {
   createEventBodySchema,

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { prisma } from "../../lib/prisma.js";
-import type { AuthServiceContract, TokenBlacklist } from "../../app-contracts.js";
+import type { AuthServiceContract, TokenBlacklist } from "../../types/contracts.js";
 import {
   generateAccessToken,
   generateRefreshToken,

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { BookingsController } from "./bookings.controller.js";
-import type { BookingsServiceContract } from "../../app-contracts.js";
+import type { BookingsServiceContract } from "../../types/contracts.js";
 import {
   createBookingBodySchema,
   bookingResponseSchema,
