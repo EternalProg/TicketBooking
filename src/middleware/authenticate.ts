@@ -1,5 +1,5 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
-import type { TokenBlacklist } from "../app-contracts.js";
+import type { TokenBlacklist } from "../types/contracts.js";
 
 export function createAuthenticate(tokenBlacklist: TokenBlacklist) {
   return async function authenticate(
@@ -25,23 +25,6 @@ export function createAuthenticate(tokenBlacklist: TokenBlacklist) {
         message: "Token has been revoked",
       });
       return;
-    }
-  };
-}
-
-export function createOptionalAuth(tokenBlacklist: TokenBlacklist) {
-  return async function optionalAuth(
-    request: FastifyRequest,
-    _reply: FastifyReply,
-  ): Promise<void> {
-    try {
-      await request.jwtVerify();
-      const jti = request.user?.jti;
-      if (jti && (await tokenBlacklist.isBlacklisted(jti))) {
-        request.user = undefined as never;
-      }
-    } catch {
-      // not authenticated — that is OK
     }
   };
 }
