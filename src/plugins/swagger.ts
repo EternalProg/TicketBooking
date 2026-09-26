@@ -8,11 +8,11 @@ export async function registerSwagger(app: FastifyInstance): Promise<void> {
   await app.register(swaggerPlugin, {
     openapi: {
       info: {
-        title: "University Ticket Booking API",
-        description: "Server-side API for booking tickets to university cultural events",
+        title: "Ticket Booking API",
+        description: "Server-side API for booking tickets to public events",
         version: "1.0.0",
         contact: {
-          name: "University Cultural Events",
+          name: "Ticket Booking Support",
         },
       },
       servers: [

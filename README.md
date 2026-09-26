@@ -1,6 +1,96 @@
-# Server-side for University Ticket Booking application
+# Ticket Booking API — Сервіс бронювання квитків на публічні події
 
-**[English](#english) • [Українська](#українська)**
+**[Українська](#українська) • [English](#english)**
+
+---
+
+<a name="українська"></a>
+
+## Українська
+
+### Опис
+
+Серверна частина сервісу бронювання квитків на публічні події. Система підтримує реєстрацію та автентифікацію користувачів (JWT), управління подіями адміністраторами, транзакційне бронювання квитків, кешування через Redis та розмежування доступу за ролями.
+
+### Технології
+
+| Категорія        | Технологія                                            |
+| ---------------- | ----------------------------------------------------- |
+| Середовище       | Node.js 20+                                           |
+| Мова             | TypeScript 6                                          |
+| Фреймворк        | Fastify 5                                             |
+| База даних       | MySQL 8                                               |
+| ORM              | Prisma 7                             |
+| Валідація        | Zod 4                                                 |
+| Автентифікація   | JWT (access + refresh tokens), bcryptjs               |
+| Кешування        | Redis 7, ioredis                                      |
+| Документація API | Swagger (OpenAPI)                                     |
+| Безпека          | Helmet, CORS, обмеження запитів                       |
+| Тестування       | Vitest                                                |
+| Контейнеризація  | Docker, docker-compose                                |
+
+### Як запустити
+
+#### Передумови
+
+- Node.js 20+
+- Docker (для MySQL та Redis)
+- npm
+
+#### Налаштування
+
+```bash
+# 1. Встановити залежності
+npm install
+
+# 2. Скопіювати змінні оточення
+cp .env.example .env
+cp .env.test.example .env.test
+
+# 3. Запустити MySQL та Redis
+docker compose up mysql redis -d
+
+# 4. Згенерувати Prisma клієнт та створити таблиці
+npm run db:generate
+npm run db:push
+
+# 4a. Один раз створити окрему test-базу, наприклад ticket_booking_test,
+# і застосувати до неї схему
+npm run db:test:push
+
+# 5. (Необов'язково) Наповнити тестовими даними
+npm run db:seed
+```
+
+#### Середовище розробки
+
+```bash
+npm run dev
+```
+
+Сервер запускається на `http://localhost:3000`. Swagger документація доступна за адресою `http://localhost:3000/docs`.
+
+#### Продакшн середовище
+
+```bash
+npm run build
+npm start
+```
+
+#### Повний Docker
+
+```bash
+docker compose up --build
+```
+
+#### Тести
+
+```bash
+npm test
+npm run test:integration
+```
+
+Інтеграційні тести використовують `.env.test` . Вони не запустяться, якщо `DATABASE_URL` не вказує на окрему базу з назвою, що закінчується на `_test`.
 
 ---
 
@@ -10,7 +100,7 @@
 
 ### Description
 
-A server-side for University Ticket Booking application to different events. The system supports user registration and authentication (JWT), event management by administrators, transactional ticket booking, Redis caching, and role-based access control.
+A server-side ticket booking service for public events. The system supports user registration and authentication (JWT), event management by administrators, transactional ticket booking, Redis caching, and role-based access control.
 
 ### Technologies
 
@@ -92,93 +182,3 @@ npm run test:integration
 
 Integration tests load `.env.test` and will refuse to run unless `DATABASE_URL`
 points to a dedicated database whose name ends with `_test`.
-
----
-
-<a name="українська"></a>
-
-## Українська
-
-### Опис
-
-Серверна частина системи для бронювання квитків на культурні заходи університету. Система підтримує реєстрацію та автентифікацію користувачів (JWT), управління подіями адміністраторами, транзакційне бронювання квитків, кешування через Redis та розмежування доступу за ролями.
-
-### Технології
-
-| Категорія        | Технологія                                            |
-| ---------------- | ----------------------------------------------------- |
-| Середовище       | Node.js 20+                                           |
-| Мова             | TypeScript 6                                          |
-| Фреймворк        | Fastify 5                                             |
-| База даних       | MySQL 8                                               |
-| ORM              | Prisma 7                             |
-| Валідація        | Zod 4                                                 |
-| Автентифікація   | JWT (access + refresh tokens), bcryptjs               |
-| Кешування        | Redis 7, ioredis                                      |
-| Документація API | Swagger (OpenAPI)                                     |
-| Безпека          | Helmet, CORS, обмеження запитів                       |
-| Тестування       | Vitest                                                |
-| Контейнеризація  | Docker, docker-compose                                |
-
-### Як запустити
-
-#### Передумови
-
-- Node.js 20+
-- Docker (для MySQL та Redis)
-- npm
-
-#### Налаштування
-
-```bash
-# 1. Встановити залежності
-npm install
-
-# 2. Скопіювати змінні оточення
-cp .env.example .env
-cp .env.test.example .env.test
-
-# 3. Запустити MySQL та Redis
-docker compose up mysql redis -d
-
-# 4. Згенерувати Prisma клієнт та створити таблиці
-npm run db:generate
-npm run db:push
-
-# 4a. Один раз створити окрему test-базу, наприклад ticket_booking_test,
-# і застосувати до неї схему
-npm run db:test:push
-
-# 5. (Необов'язково) Наповнити тестовими даними
-npm run db:seed
-```
-
-#### Середовище розробки
-
-```bash
-npm run dev
-```
-
-Сервер запускається на `http://localhost:3000`. Swagger документація доступна за адресою `http://localhost:3000/docs`.
-
-#### Продакшн середовище
-
-```bash
-npm run build
-npm start
-```
-
-#### Повний Docker
-
-```bash
-docker compose up --build
-```
-
-#### Тести
-
-```bash
-npm test
-npm run test:integration
-```
-
-Інтеграційні тести використовують `.env.test` . Вони не запустяться, якщо `DATABASE_URL` не вказує на окрему базу з назвою, що закінчується на `_test`.

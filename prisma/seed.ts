@@ -23,7 +23,7 @@ const prisma = new PrismaClient({ adapter: buildAdapter() });
 async function main() {
   console.log("Seeding database...");
 
-  const adminEmail = process.env["ADMIN_EMAIL"] ?? "admin@university.edu";
+  const adminEmail = process.env["ADMIN_EMAIL"] ?? "admin@ticket.local";
   const adminPassword = await bcrypt.hash(
     process.env["ADMIN_PASSWORD"] ?? "admin123",
     12,
@@ -57,11 +57,10 @@ async function main() {
 
   const events = [
     {
-      title: "Весняний музичний концерт",
-      description:
-        "Щорічний весняний концерт за участю університетського оркестру та хору",
-      date: new Date("2026-05-15T18:00:00Z"),
-      location: "Головна зала університету",
+      title: "Вечір джазу під відкритим небом",
+      description: "Концерт джазових колективів просто неба у міському парку",
+      date: new Date("2027-05-15T18:00:00Z"),
+      location: "Міський парк культури",
       totalTickets: 200,
       availableTickets: 200,
       price: 150.0,
@@ -69,10 +68,10 @@ async function main() {
       createdById: admin.id,
     },
     {
-      title: "Театральна вистава: Гамлет",
-      description: "Студентський театральний гурт представляє класичну трагедію Шекспіра",
-      date: new Date("2026-04-20T19:30:00Z"),
-      location: "Університетський театр",
+      title: "Театральна вистава: Лісова пісня",
+      description: "Класична драма Лесі Українки у постановці міського театру",
+      date: new Date("2027-04-20T19:30:00Z"),
+      location: "Міський академічний театр",
       totalTickets: 150,
       availableTickets: 150,
       price: 80.0,
@@ -80,10 +79,10 @@ async function main() {
       createdById: admin.id,
     },
     {
-      title: "Виставка мистецтв: Сучасні перспективи",
-      description: "Експозиція студентських робіт, що досліджують сучасні теми",
-      date: new Date("2026-06-01T10:00:00Z"),
-      location: "Художня галерея університету",
+      title: "Виставка: Сучасні перспективи",
+      description: "Експозиція робіт сучасних художників, що досліджують теми міста",
+      date: new Date("2027-06-01T10:00:00Z"),
+      location: "Національний художній музей",
       totalTickets: 100,
       availableTickets: 100,
       price: 50.0,
@@ -91,10 +90,10 @@ async function main() {
       createdById: admin.id,
     },
     {
-      title: "Відкриття Тижня науки",
-      description: "Ключова доповідь та демонстрації на відкритті щорічного Тижня науки",
-      date: new Date("2026-03-10T09:00:00Z"),
-      location: "Конференц-центр університету",
+      title: "Фестиваль науки: відкриття та демонстрації",
+      description: "Ключова доповідь та наукові демонстрації на відкритті фестивалю",
+      date: new Date("2027-03-10T09:00:00Z"),
+      location: "Міжнародний виставковий центр",
       totalTickets: 300,
       availableTickets: 300,
       price: 0,
@@ -102,14 +101,36 @@ async function main() {
       createdById: admin.id,
     },
     {
-      title: "Танцювальне шоу: Ритми світу",
-      description: "Традиційні та сучасні танцювальні виступи з різних куточків світу",
-      date: new Date("2026-05-30T17:00:00Z"),
-      location: "Спортивний комплекс університету",
+      title: "Міський благодійний забіг",
+      description: "Благодійний забіг центральними вулицями міста для всіх охочих",
+      date: new Date("2027-05-30T08:00:00Z"),
+      location: "Міський стадіон",
       totalTickets: 250,
       availableTickets: 250,
       price: 100.0,
-      category: "Танець",
+      category: "Спорт",
+      createdById: admin.id,
+    },
+    {
+      title: "Ніч короткого метра",
+      description: "Показ добірки короткометражних фільмів українських режисерів",
+      date: new Date("2027-07-12T20:00:00Z"),
+      location: "Кінотеатр «Жовтень»",
+      totalTickets: 180,
+      availableTickets: 180,
+      price: 120.0,
+      category: "Кіно",
+      createdById: admin.id,
+    },
+    {
+      title: "Літній фестиваль вуличної їжі та музики",
+      description: "Фестиваль вуличної їжі, локальних виробників та живої музики",
+      date: new Date("2027-08-21T12:00:00Z"),
+      location: "Центральна площа міста",
+      totalTickets: 500,
+      availableTickets: 500,
+      price: 60.0,
+      category: "Фестивалі",
       createdById: admin.id,
     },
   ];

@@ -1,7 +1,7 @@
 {
-  "name": "university-ticket-booking-api",
+  "name": "ticket-booking-api",
   "version": "1.0.0",
-  "description": "Server-side ticket booking system for university cultural events",
+  "description": "Server-side ticket booking system for public events",
   "type": "module",
   "main": "dist/server.js",
   "scripts": {
@@ -28,7 +28,7 @@
     "prepare": "husky"
   },
   "keywords": [
-    "university",
+    "public-events",
     "ticket-booking",
     "fastify",
     "api"
