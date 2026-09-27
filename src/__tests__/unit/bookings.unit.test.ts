@@ -77,6 +77,69 @@ describe("Bookings — POST /api/bookings", () => {
   });
 });
 
+describe("Bookings — event lifecycle gates", () => {
+  async function createEventAsAdmin(
+    adminToken: string,
+    overrides: Record<string, unknown> = {},
+  ): Promise<string> {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        title: "Gated Event",
+        description: "Desc",
+        date: "2028-09-01T18:00:00Z",
+        location: "Loc",
+        totalTickets: 10,
+        price: 5,
+        categoryId: "test-cat-music",
+        ...overrides,
+      },
+    });
+    if (response.statusCode !== 201) {
+      throw new Error(`Event setup failed: ${response.body}`);
+    }
+    return response.json().id as string;
+  }
+
+  it("should reject booking a DRAFT event with 409 and stable code", async () => {
+    const adminToken = await getAdminToken(app);
+    const eventId = await createEventAsAdmin(adminToken, { status: "DRAFT" });
+
+    const token = await getAccessToken(app);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/bookings",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { eventId, quantity: 1 },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().code).toBe("EVENT_NOT_PUBLISHED");
+  });
+
+  it("should reject booking a CANCELLED event with 409 and stable code", async () => {
+    const adminToken = await getAdminToken(app);
+    const eventId = await createEventAsAdmin(adminToken, { status: "PUBLISHED" });
+    await app.inject({
+      method: "PUT",
+      url: `/api/events/${eventId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { status: "CANCELLED" },
+    });
+
+    const token = await getAccessToken(app);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/bookings",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { eventId, quantity: 1 },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().code).toBe("EVENT_CANCELLED");
+  });
+});
+
 describe("Bookings — GET /api/bookings", () => {
   it("should list current user's bookings", async () => {
     const token = await getAccessToken(app);

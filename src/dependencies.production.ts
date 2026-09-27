@@ -7,6 +7,7 @@ import type {
 } from "./types/contracts.js";
 import { AuthService } from "./modules/auth/auth.service.js";
 import { EventsService } from "./modules/events/events.service.js";
+import { CategoriesService } from "./modules/categories/categories.service.js";
 import { BookingsService } from "./modules/bookings/bookings.service.js";
 import { AdminService } from "./modules/admin/admin.service.js";
 import { blacklistToken, isTokenBlacklisted } from "./lib/redis.js";
@@ -58,6 +59,7 @@ export function createProductionDependencies(): AppDependencies {
   return {
     authService: new AuthService(tokenBlacklist),
     eventsService: new EventsService(),
+    categoriesService: new CategoriesService(),
     bookingsService: new BookingsService(),
     adminService: new AdminService(),
     tokenBlacklist,

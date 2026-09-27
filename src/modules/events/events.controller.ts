@@ -16,13 +16,19 @@ export class EventsController {
     // Re-validate with zod: route-level JSON-Schema validation cannot
     // enforce the dateFrom<=dateTo refinement, so parse here (ZodError → 400).
     const query = eventListQuerySchema.parse(request.query);
-    const result = await this.service.list(query);
-    return reply.status(200).send(result);
+    const isAdmin = request.user?.role === "ADMIN";
+    try {
+      const result = await this.service.list({ ...query, isAdmin });
+      return reply.status(200).send(result);
+    } catch (err) {
+      return mapEventError(reply, err);
+    }
   };
 
   getById = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as z.infer<typeof eventIdParamSchema>;
-    const event = await this.service.getById(id);
+    const isAdmin = request.user?.role === "ADMIN";
+    const event = await this.service.getById(id, isAdmin);
     if (!event) {
       return reply.status(404).send({
         statusCode: 404,
@@ -36,11 +42,15 @@ export class EventsController {
   create = async (request: FastifyRequest, reply: FastifyReply) => {
     const body = request.body as z.infer<typeof createEventBodySchema>;
     const userId = request.user!.id;
-    const event = await this.service.create({
-      ...body,
-      createdById: userId,
-    });
-    return reply.status(201).send(event);
+    try {
+      const event = await this.service.create({
+        ...body,
+        createdById: userId,
+      });
+      return reply.status(201).send(event);
+    } catch (err) {
+      return mapEventError(reply, err);
+    }
   };
 
   update = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -57,16 +67,7 @@ export class EventsController {
       }
       return reply.status(200).send(event);
     } catch (err) {
-      if (err instanceof Error && "statusCode" in err) {
-        const ee = err as EventError;
-        return reply.status(ee.statusCode).send({
-          statusCode: ee.statusCode,
-          error: getErrorLabel(ee.statusCode),
-          message: ee.message,
-          ...(ee.code ? { code: ee.code } : {}),
-        });
-      }
-      throw err;
+      return mapEventError(reply, err);
     }
   };
 
@@ -83,18 +84,22 @@ export class EventsController {
       }
       return reply.status(200).send({ message: "Event deleted" });
     } catch (err) {
-      if (err instanceof Error && "statusCode" in err) {
-        const ee = err as EventError;
-        return reply.status(ee.statusCode).send({
-          statusCode: ee.statusCode,
-          error: getErrorLabel(ee.statusCode),
-          message: ee.message,
-          ...(ee.code ? { code: ee.code } : {}),
-        });
-      }
-      throw err;
+      return mapEventError(reply, err);
     }
   };
+}
+
+function mapEventError(reply: FastifyReply, err: unknown) {
+  if (err instanceof Error && "statusCode" in err) {
+    const ee = err as EventError;
+    return reply.status(ee.statusCode).send({
+      statusCode: ee.statusCode,
+      error: getErrorLabel(ee.statusCode),
+      message: ee.message,
+      ...(ee.code ? { code: ee.code } : {}),
+    });
+  }
+  throw err;
 }
 
 function getErrorLabel(statusCode: number): string {

@@ -10,14 +10,35 @@ export class BookingsService implements BookingsServiceContract {
   async create(userId: string, eventId: string, quantity: number) {
     const result = await prisma.$transaction(async (tx) => {
       const [event] = await tx.$queryRawUnsafe<
-        Array<{ id: string; availableTickets: number; price: string; date: Date }>
+        Array<{
+          id: string;
+          availableTickets: number;
+          price: string;
+          date: Date;
+          status: string;
+        }>
       >(
-        "SELECT id, availableTickets, price, date FROM Event WHERE id = ? FOR UPDATE",
+        "SELECT id, availableTickets, price, date, status FROM Event WHERE id = ? FOR UPDATE",
         eventId,
       );
 
       if (!event) {
         throw new BookingError("Event not found", 404);
+      }
+
+      if (event.status !== "PUBLISHED") {
+        if (event.status === "CANCELLED") {
+          throw new BookingError(
+            "Неможливо забронювати квитки: подію скасовано",
+            409,
+            "EVENT_CANCELLED",
+          );
+        }
+        throw new BookingError(
+          "Неможливо забронювати квитки: подію ще не опубліковано",
+          409,
+          "EVENT_NOT_PUBLISHED",
+        );
       }
 
       if (new Date(event.date).getTime() <= Date.now()) {

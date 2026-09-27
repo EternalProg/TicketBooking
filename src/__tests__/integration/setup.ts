@@ -5,6 +5,7 @@ import { connectRedis, disconnectRedis } from "../../lib/redis.js";
 import { prisma } from "../../lib/prisma.js";
 import type { FastifyInstance } from "fastify";
 import bcrypt from "bcryptjs";
+import { CATEGORY_SEED_DATA } from "../../modules/categories/category-data.js";
 
 let app: FastifyInstance;
 let hashedAdminPassword: string;
@@ -21,7 +22,7 @@ function assertIntegrationDatabase(): void {
 
   if (!databaseName.endsWith("_test")) {
     throw new Error(
-      `Integration tests refused to use non-test database \"${databaseName}\".`,
+      `Integration tests refused to use non-test database "${databaseName}".`,
     );
   }
 }
@@ -45,7 +46,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await prisma.booking.deleteMany();
+  await prisma.userInterest.deleteMany();
   await prisma.event.deleteMany();
+  await prisma.category.deleteMany();
   await prisma.user.deleteMany();
 
   await prisma.user.createMany({
@@ -67,18 +70,28 @@ beforeEach(async () => {
     ],
   });
 
+  await prisma.category.createMany({
+    data: CATEGORY_SEED_DATA.map((entry) => ({
+      id: `test-cat-${entry.slug}`,
+      name: entry.name,
+      slug: entry.slug,
+      isActive: true,
+    })),
+  });
+
   await prisma.event.createMany({
     data: [
       {
         id: "test-event-1",
         title: "Test Event 1",
         description: "Description 1",
-        date: new Date("2026-06-01T18:00:00Z"),
+        date: new Date("2028-06-01T18:00:00Z"),
         location: "Location 1",
         totalTickets: 100,
         availableTickets: 100,
         price: 50,
-        category: "Music",
+        status: "PUBLISHED",
+        categoryId: "test-cat-music",
         createdById: "test-admin-id",
       },
     ],

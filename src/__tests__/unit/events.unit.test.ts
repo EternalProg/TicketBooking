@@ -23,15 +23,86 @@ describe("Events — GET /api/events", () => {
     expect(body.pagination.totalPages).toBe(2);
   });
 
-  it("should filter by category", async () => {
+  it("should filter by category slug", async () => {
     const response = await app.inject({
       method: "GET",
-      url: "/api/events?category=Music",
+      url: "/api/events?category=music",
     });
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.data).toHaveLength(1);
     expect(body.data[0]!.title).toContain("Test Event 1");
+    expect(body.data[0]!.category.slug).toBe("music");
+  });
+
+  it("should filter by category ID", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?category=test-cat-theatre",
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0]!.title).toBe("Test Event 2");
+  });
+
+  it("should reject unknown category filter with 400 and stable code", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?category=no-such-category",
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().code).toBe("CATEGORY_INVALID");
+  });
+
+  it("should reject inactive category filter for anonymous users with 400", async () => {
+    const adminToken = await getAdminToken(app);
+    const deactivate = await app.inject({
+      method: "PATCH",
+      url: "/api/categories/test-cat-music",
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { isActive: false },
+    });
+    expect(deactivate.statusCode).toBe(200);
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?category=music",
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().code).toBe("CATEGORY_INVALID");
+  });
+
+  it("should hide DRAFT events from the public list but show them to admins", async () => {
+    const adminToken = await getAdminToken(app);
+    const create = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        title: "Draft Event",
+        description: "Not yet published",
+        date: "2028-09-01T18:00:00Z",
+        location: "Loc",
+        totalTickets: 10,
+        price: 5,
+        categoryId: "test-cat-music",
+        status: "DRAFT",
+      },
+    });
+    expect(create.statusCode).toBe(201);
+
+    const publicList = await app.inject({ method: "GET", url: "/api/events" });
+    expect(publicList.json().pagination.total).toBe(2);
+
+    const adminList = await app.inject({
+      method: "GET",
+      url: "/api/events?status=DRAFT",
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminList.statusCode).toBe(200);
+    expect(adminList.json().data).toHaveLength(1);
+    expect(adminList.json().data[0]!.title).toBe("Draft Event");
   });
 
   it("should search by title", async () => {
@@ -48,7 +119,7 @@ describe("Events — GET /api/events", () => {
   it("should reject dateFrom after dateTo with 400", async () => {
     const response = await app.inject({
       method: "GET",
-      url: "/api/events?dateFrom=2026-07-01T00:00:00Z&dateTo=2026-06-01T00:00:00Z",
+      url: "/api/events?dateFrom=2028-07-01T00:00:00Z&dateTo=2028-06-01T00:00:00Z",
     });
     expect(response.statusCode).toBe(400);
   });
@@ -64,22 +135,60 @@ describe("Events — GET /api/events", () => {
   it("should accept a valid ISO date range", async () => {
     const response = await app.inject({
       method: "GET",
-      url: "/api/events?dateFrom=2026-06-01T00:00:00Z&dateTo=2026-07-01T00:00:00Z",
+      url: "/api/events?dateFrom=2028-06-01T00:00:00Z&dateTo=2028-07-01T00:00:00Z",
     });
     expect(response.statusCode).toBe(200);
   });
 });
 
 describe("Events — GET /api/events/:id", () => {
-  it("should return event by id", async () => {
+  it("should return event by id with category object and status", async () => {
     const response = await app.inject({ method: "GET", url: "/api/events/test-event-1" });
     expect(response.statusCode).toBe(200);
-    expect(response.json().title).toBe("Test Event 1");
+    const body = response.json();
+    expect(body.title).toBe("Test Event 1");
+    expect(body.status).toBe("PUBLISHED");
+    expect(body.category).toEqual({
+      id: "test-cat-music",
+      name: "Музика",
+      slug: "music",
+    });
   });
 
   it("should return 404 for unknown id", async () => {
     const response = await app.inject({ method: "GET", url: "/api/events/non-existent" });
     expect(response.statusCode).toBe(404);
+  });
+
+  it("should return 404 for DRAFT event to anonymous users but 200 to admins", async () => {
+    const adminToken = await getAdminToken(app);
+    const create = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        title: "Hidden Draft",
+        description: "Desc",
+        date: "2028-09-01T18:00:00Z",
+        location: "Loc",
+        totalTickets: 10,
+        price: 5,
+        categoryId: "test-cat-music",
+        status: "DRAFT",
+      },
+    });
+    const id = create.json().id as string;
+
+    const anonymous = await app.inject({ method: "GET", url: `/api/events/${id}` });
+    expect(anonymous.statusCode).toBe(404);
+
+    const admin = await app.inject({
+      method: "GET",
+      url: `/api/events/${id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(admin.statusCode).toBe(200);
+    expect(admin.json().status).toBe("DRAFT");
   });
 });
 
@@ -93,15 +202,86 @@ describe("Events — POST /api/events (admin)", () => {
       payload: {
         title: "New Event",
         description: "New desc",
-        date: "2026-08-01T18:00:00Z",
+        date: "2028-08-01T18:00:00Z",
         location: "New Loc",
         totalTickets: 50,
         price: 25,
-        category: "Music",
+        categoryId: "test-cat-music",
       },
     });
     expect(response.statusCode).toBe(201);
-    expect(response.json().title).toBe("New Event");
+    const body = response.json();
+    expect(body.title).toBe("New Event");
+    expect(body.status).toBe("DRAFT");
+    expect(body.category.slug).toBe("music");
+  });
+
+  it("should reject creation with unknown categoryId with 404 and stable code", async () => {
+    const token = await getAdminToken(app);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        title: "New Event",
+        description: "New desc",
+        date: "2028-08-01T18:00:00Z",
+        location: "New Loc",
+        totalTickets: 50,
+        price: 25,
+        categoryId: "no-such-category",
+      },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json().code).toBe("CATEGORY_INVALID");
+  });
+
+  it("should reject creation with inactive categoryId with 400", async () => {
+    const token = await getAdminToken(app);
+    await app.inject({
+      method: "PATCH",
+      url: "/api/categories/test-cat-music",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { isActive: false },
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        title: "New Event",
+        description: "New desc",
+        date: "2028-08-01T18:00:00Z",
+        location: "New Loc",
+        totalTickets: 50,
+        price: 25,
+        categoryId: "test-cat-music",
+      },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().code).toBe("CATEGORY_INVALID");
+  });
+
+  it("should reject publishing a past event on create with 409", async () => {
+    const token = await getAdminToken(app);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        title: "Past Event",
+        description: "Desc",
+        date: "2020-01-01T18:00:00Z",
+        location: "Loc",
+        totalTickets: 10,
+        price: 5,
+        categoryId: "test-cat-music",
+        status: "PUBLISHED",
+      },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().code).toBe("EVENT_PUBLISH_PAST");
   });
 
   it("should reject creation by regular user with 403", async () => {
@@ -113,10 +293,11 @@ describe("Events — POST /api/events (admin)", () => {
       payload: {
         title: "Hack",
         description: "Hack desc",
-        date: "2026-08-01T18:00:00Z",
+        date: "2028-08-01T18:00:00Z",
         location: "Hack Loc",
         totalTickets: 10,
         price: 0,
+        categoryId: "test-cat-music",
       },
     });
     expect(response.statusCode).toBe(403);
@@ -129,10 +310,11 @@ describe("Events — POST /api/events (admin)", () => {
       payload: {
         title: "Hack",
         description: "Hack desc",
-        date: "2026-08-01T18:00:00Z",
+        date: "2028-08-01T18:00:00Z",
         location: "Hack Loc",
         totalTickets: 10,
         price: 0,
+        categoryId: "test-cat-music",
       },
     });
     expect(response.statusCode).toBe(401);
@@ -150,6 +332,105 @@ describe("Events — PUT /api/events/:id (admin)", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().title).toBe("Updated Title");
+  });
+
+  it("should publish a DRAFT event with a future date", async () => {
+    const token = await getAdminToken(app);
+    const create = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        title: "To Publish",
+        description: "Desc",
+        date: "2028-09-01T18:00:00Z",
+        location: "Loc",
+        totalTickets: 10,
+        price: 5,
+        categoryId: "test-cat-music",
+      },
+    });
+    const id = create.json().id as string;
+
+    const publish = await app.inject({
+      method: "PUT",
+      url: `/api/events/${id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { status: "PUBLISHED" },
+    });
+    expect(publish.statusCode).toBe(200);
+    expect(publish.json().status).toBe("PUBLISHED");
+  });
+
+  it("should reject PUBLISHED→DRAFT with 409 and stable code", async () => {
+    const token = await getAdminToken(app);
+    const response = await app.inject({
+      method: "PUT",
+      url: "/api/events/test-event-1",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { status: "DRAFT" },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().code).toBe("EVENT_STATUS_TRANSITION_INVALID");
+  });
+
+  it("should reject any move from CANCELLED with 409", async () => {
+    const token = await getAdminToken(app);
+    await app.inject({
+      method: "PUT",
+      url: "/api/events/test-event-1",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { status: "CANCELLED" },
+    });
+
+    const republish = await app.inject({
+      method: "PUT",
+      url: "/api/events/test-event-1",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { status: "PUBLISHED" },
+    });
+    expect(republish.statusCode).toBe(409);
+    expect(republish.json().code).toBe("EVENT_STATUS_TRANSITION_INVALID");
+  });
+
+  it("should reject publishing a past event with 409", async () => {
+    const token = await getAdminToken(app);
+    const create = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        title: "Old Draft",
+        description: "Desc",
+        date: "2028-09-01T18:00:00Z",
+        location: "Loc",
+        totalTickets: 10,
+        price: 5,
+        categoryId: "test-cat-music",
+      },
+    });
+    const id = create.json().id as string;
+
+    const publish = await app.inject({
+      method: "PUT",
+      url: `/api/events/${id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { status: "PUBLISHED", date: "2020-01-01T18:00:00Z" },
+    });
+    expect(publish.statusCode).toBe(409);
+    expect(publish.json().code).toBe("EVENT_PUBLISH_PAST");
+  });
+
+  it("should reject update to unknown category with 404", async () => {
+    const token = await getAdminToken(app);
+    const response = await app.inject({
+      method: "PUT",
+      url: "/api/events/test-event-1",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { categoryId: "no-such-category" },
+    });
+    expect(response.statusCode).toBe(404);
+    expect(response.json().code).toBe("CATEGORY_INVALID");
   });
 
   it("should return 404 for unknown event", async () => {

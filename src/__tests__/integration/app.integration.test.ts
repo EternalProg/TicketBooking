@@ -55,11 +55,11 @@ describe("Integration smoke", () => {
       payload: {
         title: "New Event",
         description: "New desc",
-        date: "2026-08-01T18:00:00Z",
+        date: "2028-08-01T18:00:00Z",
         location: "New Loc",
         totalTickets: 50,
         price: 25,
-        category: "Music",
+        categoryId: "test-cat-music",
       },
     });
     expect(createResponse.statusCode).toBe(201);

@@ -17,34 +17,72 @@ enum BookingStatus {
   CANCELLED
 }
 
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+}
+
 model User {
-  id        String    @id @default(uuid())
-  email     String    @unique
-  password  String
-  name      String
-  role      Role      @default(USER)
-  bookings  Booking[]
+  id                 String         @id @default(uuid())
+  email              String         @unique
+  password           String
+  name               String
+  role               Role           @default(USER)
+  preferenceKeywords String?        @db.VarChar(500)
+  bookings           Booking[]
+  events             Event[]
+  interests          UserInterest[]
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+}
+
+model Category {
+  id        String         @id @default(uuid())
+  name      String         @unique
+  slug      String         @unique
+  isActive  Boolean        @default(true)
   events    Event[]
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  interests UserInterest[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
 }
 
 model Event {
-  id               String    @id @default(uuid())
+  id               String      @id @default(uuid())
   title            String
-  description      String   @db.Text
+  description      String      @db.Text
   date             DateTime
   location         String
   totalTickets     Int
   availableTickets Int
-  price            Decimal   @db.Decimal(10, 2)
+  price            Decimal     @db.Decimal(10, 2)
   imageUrl         String?
-  category         String?
-  createdBy        User      @relation(fields: [createdById], references: [id])
+  status           EventStatus @default(DRAFT)
+  category         Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  categoryId       String
+  createdBy        User        @relation(fields: [createdById], references: [id])
   createdById      String
   bookings         Booking[]
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@index([status])
+  @@index([date])
+  @@index([categoryId])
+  @@index([status, date])
+}
+
+model UserInterest {
+  id         String   @id @default(uuid())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  categoryId String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, categoryId])
+  @@index([userId])
 }
 
 model Booking {
@@ -60,4 +98,8 @@ model Booking {
   updatedAt  DateTime      @updatedAt
 
   @@unique([userId, eventId])
+  @@index([status])
+  @@index([eventId])
+  @@index([userId])
+  @@index([createdAt])
 }

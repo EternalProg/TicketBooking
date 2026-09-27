@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+export const eventStatusSchema = z.enum(["DRAFT", "PUBLISHED", "CANCELLED"]);
+
+export const eventCategorySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string(),
+});
+
 export const createEventBodySchema = z.object({
   title: z.string().min(1, "Title is required"),
   description: z.string().min(1, "Description is required"),
@@ -8,7 +16,8 @@ export const createEventBodySchema = z.object({
   totalTickets: z.number().int().positive("Must have at least 1 ticket"),
   price: z.number().min(0, "Price cannot be negative"),
   imageUrl: z.string().url().optional(),
-  category: z.string().optional(),
+  categoryId: z.string().min(1, "Category is required"),
+  status: eventStatusSchema.optional(),
 });
 
 export const createEventResponseSchema = z.object({
@@ -21,7 +30,8 @@ export const createEventResponseSchema = z.object({
   availableTickets: z.number(),
   price: z.number(),
   imageUrl: z.string().nullable(),
-  category: z.string().nullable(),
+  status: eventStatusSchema,
+  category: eventCategorySchema,
   createdAt: z.string(),
 });
 
@@ -33,7 +43,8 @@ export const updateEventBodySchema = z.object({
   totalTickets: z.number().int().positive().optional(),
   price: z.number().min(0).optional(),
   imageUrl: z.string().url().optional().nullable(),
-  category: z.string().optional().nullable(),
+  categoryId: z.string().min(1).optional(),
+  status: eventStatusSchema.optional(),
 });
 
 export const eventResponseSchema = z.object({
@@ -46,7 +57,8 @@ export const eventResponseSchema = z.object({
   availableTickets: z.number(),
   price: z.number(),
   imageUrl: z.string().nullable(),
-  category: z.string().nullable(),
+  status: eventStatusSchema,
+  category: eventCategorySchema,
   createdBy: z.object({
     id: z.string(),
     name: z.string(),
@@ -62,6 +74,7 @@ export const eventListQuerySchema = z
     search: z.string().optional(),
     dateFrom: z.string().datetime({ offset: true }).optional(),
     dateTo: z.string().datetime({ offset: true }).optional(),
+    status: eventStatusSchema.optional(),
   })
   .refine(
     (data) => {

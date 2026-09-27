@@ -1,9 +1,26 @@
 export type Role = "USER" | "ADMIN";
 
+export type EventStatus = "DRAFT" | "PUBLISHED" | "CANCELLED";
+
 export interface HealthStatus {
   status: "ok" | "degraded";
   checks: Record<string, string>;
   timestamp: string;
+}
+
+export interface CategoryResponse {
+  id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EventCategory {
+  id: string;
+  name: string;
+  slug: string;
 }
 
 export interface EventResponse {
@@ -16,7 +33,8 @@ export interface EventResponse {
   availableTickets: number;
   price: number;
   imageUrl: string | null;
-  category: string | null;
+  status: EventStatus;
+  category: EventCategory;
   createdBy: { id: string; name: string };
   createdAt: string;
 }

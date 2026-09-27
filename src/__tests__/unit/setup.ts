@@ -5,6 +5,7 @@ import type {
   AppDependencies,
   AuthServiceContract,
   BookingsServiceContract,
+  CategoriesServiceContract,
   EventsServiceContract,
   HealthServiceContract,
   TokenBlacklist,
@@ -12,7 +13,9 @@ import type {
 import type {
   AdminBookingResponse,
   BookingResponse,
+  CategoryResponse,
   EventResponse,
+  EventStatus,
   Role,
 } from "../../types/responses.js";
 import type { FastifyInstance } from "fastify";
@@ -22,7 +25,10 @@ import {
   verifyRefreshToken,
 } from "../../lib/jwt.js";
 import { BookingError } from "../../modules/bookings/bookings.service.js";
+import { EventError } from "../../modules/events/events.service.js";
+import { CategoryError } from "../../modules/categories/categories.service.js";
 import { ConflictError, UnauthorizedError } from "../../modules/auth/auth.service.js";
+import { CATEGORY_SEED_DATA } from "../../modules/categories/category-data.js";
 import crypto from "node:crypto";
 
 type TestUser = {
@@ -32,6 +38,15 @@ type TestUser = {
   name: string;
   role: Role;
   createdAt: Date;
+};
+
+type TestCategory = {
+  id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
 };
 
 type TestEvent = {
@@ -44,7 +59,9 @@ type TestEvent = {
   availableTickets: number;
   price: number;
   imageUrl: string | null;
-  category: string | null;
+  status: EventStatus;
+  categoryId: string;
+  category: { id: string; name: string; slug: string };
   createdBy: { id: string; name: string };
   createdAt: Date;
 };
@@ -59,6 +76,18 @@ type TestBooking = {
   createdAt: Date;
   updatedAt: Date;
 };
+
+const ALLOWED_TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
+  DRAFT: ["PUBLISHED", "CANCELLED"],
+  PUBLISHED: ["CANCELLED"],
+  CANCELLED: [],
+};
+
+function categoryRef(slug: string): { id: string; name: string; slug: string } {
+  const entry = CATEGORY_SEED_DATA.find((candidate) => candidate.slug === slug);
+  if (!entry) throw new Error(`Unknown category slug in test setup: ${slug}`);
+  return { id: `test-cat-${slug}`, name: entry.name, slug: entry.slug };
+}
 
 class InMemoryTokenBlacklist implements TokenBlacklist {
   private blacklisted = new Set<string>();
@@ -78,11 +107,13 @@ class InMemoryTokenBlacklist implements TokenBlacklist {
 
 class TestStore {
   users = new Map<string, TestUser>();
+  categories = new Map<string, TestCategory>();
   events = new Map<string, TestEvent>();
   bookings = new Map<string, TestBooking>();
 
   reset(): void {
     this.users.clear();
+    this.categories.clear();
     this.events.clear();
     this.bookings.clear();
 
@@ -103,17 +134,32 @@ class TestStore {
       createdAt: new Date("2026-01-02T00:00:00Z"),
     });
 
+    for (const entry of CATEGORY_SEED_DATA) {
+      const id = `test-cat-${entry.slug}`;
+      const at = new Date("2026-01-01T00:00:00Z");
+      this.categories.set(id, {
+        id,
+        name: entry.name,
+        slug: entry.slug,
+        isActive: true,
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+
     this.events.set("test-event-1", {
       id: "test-event-1",
       title: "Test Event 1",
       description: "Description 1",
-      date: new Date("2026-06-01T18:00:00Z"),
+      date: new Date("2028-06-01T18:00:00Z"),
       location: "Location 1",
       totalTickets: 100,
       availableTickets: 100,
       price: 50,
       imageUrl: null,
-      category: "Music",
+      status: "PUBLISHED",
+      categoryId: "test-cat-music",
+      category: categoryRef("music"),
       createdBy: { id: "test-admin-id", name: "Admin" },
       createdAt: new Date("2026-01-03T00:00:00Z"),
     });
@@ -121,13 +167,15 @@ class TestStore {
       id: "test-event-2",
       title: "Test Event 2",
       description: "Description 2",
-      date: new Date("2026-07-01T18:00:00Z"),
+      date: new Date("2028-07-01T18:00:00Z"),
       location: "Location 2",
       totalTickets: 1,
       availableTickets: 1,
       price: 100,
       imageUrl: null,
-      category: "Theatre",
+      status: "PUBLISHED",
+      categoryId: "test-cat-theatre",
+      category: categoryRef("theatre"),
       createdBy: { id: "test-admin-id", name: "Admin" },
       createdAt: new Date("2026-01-04T00:00:00Z"),
     });
@@ -256,13 +304,36 @@ class FakeEventsService implements EventsServiceContract {
     search?: string;
     dateFrom?: string;
     dateTo?: string;
+    status?: EventStatus;
+    isAdmin?: boolean;
   }) {
+    const isAdmin = params.isAdmin === true;
     let events = [...this.store.events.values()].sort(
       (left, right) => left.date.getTime() - right.date.getTime(),
     );
 
+    if (!isAdmin) {
+      const now = Date.now();
+      events = events.filter(
+        (event) => event.status === "PUBLISHED" && event.date.getTime() > now,
+      );
+    } else if (params.status) {
+      events = events.filter((event) => event.status === params.status);
+    }
+
     if (params.category) {
-      events = events.filter((event) => event.category === params.category);
+      const category = [...this.store.categories.values()].find(
+        (candidate) =>
+          candidate.id === params.category || candidate.slug === params.category,
+      );
+      if (!category || (!isAdmin && !category.isActive)) {
+        throw new EventError(
+          "Категорію не знайдено або вона неактивна",
+          400,
+          "CATEGORY_INVALID",
+        );
+      }
+      events = events.filter((event) => event.categoryId === category.id);
     }
 
     if (params.search) {
@@ -299,9 +370,11 @@ class FakeEventsService implements EventsServiceContract {
     };
   }
 
-  async getById(id: string) {
+  async getById(id: string, isAdmin = false) {
     const event = this.store.events.get(id);
-    return event ? serializeEvent(event) : null;
+    if (!event) return null;
+    if (!isAdmin && event.status !== "PUBLISHED") return null;
+    return serializeEvent(event);
   }
 
   async create(data: {
@@ -312,12 +385,34 @@ class FakeEventsService implements EventsServiceContract {
     totalTickets: number;
     price: number;
     imageUrl?: string;
-    category?: string;
+    categoryId: string;
+    status?: EventStatus;
     createdById: string;
   }) {
     const createdBy = this.store.users.get(data.createdById);
     if (!createdBy) {
       throw new Error("Creator not found");
+    }
+
+    const category = this.store.categories.get(data.categoryId);
+    if (!category) {
+      throw new EventError("Категорію не знайдено", 404, "CATEGORY_INVALID");
+    }
+    if (!category.isActive) {
+      throw new EventError(
+        "Категорія неактивна і не може бути використана для нової події",
+        400,
+        "CATEGORY_INVALID",
+      );
+    }
+
+    const status = data.status ?? "DRAFT";
+    if (status === "PUBLISHED" && new Date(data.date).getTime() <= Date.now()) {
+      throw new EventError(
+        "Неможливо опублікувати подію з датою у минулому",
+        409,
+        "EVENT_PUBLISH_PAST",
+      );
     }
 
     const event: TestEvent = {
@@ -330,7 +425,9 @@ class FakeEventsService implements EventsServiceContract {
       availableTickets: data.totalTickets,
       price: data.price,
       imageUrl: data.imageUrl ?? null,
-      category: data.category ?? null,
+      status,
+      categoryId: category.id,
+      category: { id: category.id, name: category.name, slug: category.slug },
       createdBy: { id: createdBy.id, name: createdBy.name },
       createdAt: new Date(),
     };
@@ -348,7 +445,8 @@ class FakeEventsService implements EventsServiceContract {
       totalTickets?: number;
       price?: number;
       imageUrl?: string | null;
-      category?: string | null;
+      categoryId?: string;
+      status?: EventStatus;
     },
   ) {
     const event = this.store.events.get(id);
@@ -368,13 +466,125 @@ class FakeEventsService implements EventsServiceContract {
     if (data.location !== undefined) event.location = data.location;
     if (data.price !== undefined) event.price = data.price;
     if (data.imageUrl !== undefined) event.imageUrl = data.imageUrl;
-    if (data.category !== undefined) event.category = data.category;
+
+    if (data.categoryId !== undefined) {
+      const category = this.store.categories.get(data.categoryId);
+      if (!category) {
+        throw new EventError("Категорію не знайдено", 404, "CATEGORY_INVALID");
+      }
+      if (!category.isActive) {
+        throw new EventError(
+          "Категорія неактивна і не може бути використана для події",
+          400,
+          "CATEGORY_INVALID",
+        );
+      }
+      event.categoryId = category.id;
+      event.category = { id: category.id, name: category.name, slug: category.slug };
+    }
+
+    if (data.status !== undefined && data.status !== event.status) {
+      if (!ALLOWED_TRANSITIONS[event.status].includes(data.status)) {
+        throw new EventError(
+          "Недопустима зміна статусу події",
+          409,
+          "EVENT_STATUS_TRANSITION_INVALID",
+        );
+      }
+      if (data.status === "PUBLISHED" && event.date.getTime() <= Date.now()) {
+        throw new EventError(
+          "Неможливо опублікувати подію з датою у минулому",
+          409,
+          "EVENT_PUBLISH_PAST",
+        );
+      }
+      event.status = data.status;
+    }
 
     return serializeEvent(event);
   }
 
   async delete(id: string) {
     return this.store.events.delete(id);
+  }
+}
+
+class FakeCategoriesService implements CategoriesServiceContract {
+  constructor(private store: TestStore) {}
+
+  async list(isAdmin = false): Promise<CategoryResponse[]> {
+    return [...this.store.categories.values()]
+      .filter((category) => isAdmin || category.isActive)
+      .sort((left, right) => left.name.localeCompare(right.name))
+      .map(serializeCategory);
+  }
+
+  async create(data: { name: string; slug: string }): Promise<CategoryResponse> {
+    const duplicate = [...this.store.categories.values()].some(
+      (category) => category.name === data.name || category.slug === data.slug,
+    );
+    if (duplicate) {
+      throw new CategoryError(
+        "Категорія з такою назвою або slug вже існує",
+        409,
+        "CATEGORY_DUPLICATE",
+      );
+    }
+
+    const now = new Date();
+    const category: TestCategory = {
+      id: crypto.randomUUID(),
+      name: data.name,
+      slug: data.slug,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.store.categories.set(category.id, category);
+    return serializeCategory(category);
+  }
+
+  async update(
+    id: string,
+    data: { name?: string; isActive?: boolean },
+  ): Promise<CategoryResponse | null> {
+    const category = this.store.categories.get(id);
+    if (!category) return null;
+
+    if (data.name !== undefined) {
+      const duplicate = [...this.store.categories.values()].some(
+        (candidate) => candidate.id !== id && candidate.name === data.name,
+      );
+      if (duplicate) {
+        throw new CategoryError(
+          "Категорія з такою назвою вже існує",
+          409,
+          "CATEGORY_DUPLICATE",
+        );
+      }
+      category.name = data.name;
+    }
+    if (data.isActive !== undefined) category.isActive = data.isActive;
+    category.updatedAt = new Date();
+    return serializeCategory(category);
+  }
+
+  async delete(id: string): Promise<boolean> {
+    const category = this.store.categories.get(id);
+    if (!category) return false;
+
+    const referenced = [...this.store.events.values()].some(
+      (event) => event.categoryId === id,
+    );
+    if (referenced) {
+      throw new CategoryError(
+        "Неможливо видалити категорію, оскільки вона використовується подіями або вподобаннями користувачів. Деактивуйте її замість видалення",
+        409,
+        "CATEGORY_IN_USE",
+      );
+    }
+
+    return this.store.categories.delete(id);
   }
 }
 
@@ -389,6 +599,21 @@ class FakeBookingsService implements BookingsServiceContract {
     const event = this.store.events.get(eventId);
     if (!event) {
       throw new BookingError("Event not found", 404);
+    }
+
+    if (event.status === "CANCELLED") {
+      throw new BookingError(
+        "Неможливо забронювати квитки: подію скасовано",
+        409,
+        "EVENT_CANCELLED",
+      );
+    }
+    if (event.status !== "PUBLISHED") {
+      throw new BookingError(
+        "Неможливо забронювати квитки: подію ще не опубліковано",
+        409,
+        "EVENT_NOT_PUBLISHED",
+      );
     }
 
     if (event.availableTickets < quantity) {
@@ -552,9 +777,21 @@ function serializeEvent(event: TestEvent): EventResponse {
     availableTickets: event.availableTickets,
     price: event.price,
     imageUrl: event.imageUrl,
-    category: event.category,
+    status: event.status,
+    category: { ...event.category },
     createdBy: event.createdBy,
     createdAt: event.createdAt.toISOString(),
+  };
+}
+
+function serializeCategory(category: TestCategory): CategoryResponse {
+  return {
+    id: category.id,
+    name: category.name,
+    slug: category.slug,
+    isActive: category.isActive,
+    createdAt: category.createdAt.toISOString(),
+    updatedAt: category.updatedAt.toISOString(),
   };
 }
 
@@ -610,6 +847,7 @@ const tokenBlacklist = new InMemoryTokenBlacklist();
 const dependencies: AppDependencies = {
   authService: new FakeAuthService(store, tokenBlacklist),
   eventsService: new FakeEventsService(store),
+  categoriesService: new FakeCategoriesService(store),
   bookingsService: new FakeBookingsService(store),
   adminService: new FakeAdminService(store),
   tokenBlacklist,
@@ -633,3 +871,4 @@ afterAll(async () => {
 });
 
 export { app };
+export type { TestStore, TestEvent, TestCategory };

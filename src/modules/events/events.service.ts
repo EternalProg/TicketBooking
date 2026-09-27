@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import type { EventsServiceContract } from "../../types/contracts.js";
+import type { EventStatus } from "../../types/responses.js";
 import {
   cacheEventList,
   getCachedEventList,
@@ -9,6 +10,18 @@ import {
 } from "../../lib/redis.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 
+const EVENT_INCLUDE = {
+  createdBy: { select: { id: true, name: true } },
+  category: { select: { id: true, name: true, slug: true } },
+} as const;
+
+// Allowed lifecycle moves. Same-status writes are no-ops (handled by callers).
+const ALLOWED_TRANSITIONS: Readonly<Record<EventStatus, readonly EventStatus[]>> = {
+  DRAFT: ["PUBLISHED", "CANCELLED"],
+  PUBLISHED: ["CANCELLED"],
+  CANCELLED: [],
+};
+
 export class EventsService implements EventsServiceContract {
   async list(params: {
     page: number;
@@ -17,18 +30,22 @@ export class EventsService implements EventsServiceContract {
     search?: string;
     dateFrom?: string;
     dateTo?: string;
+    status?: EventStatus;
+    isAdmin?: boolean;
   }) {
-    const cacheKey = params as unknown as Record<string, unknown>;
-    const cached = await getCachedEventList<{
-      data: ReturnType<typeof serializeEvent>[];
-      pagination: { page: number; limit: number; total: number; totalPages: number };
-    }>(cacheKey);
-    if (cached) return cached;
+    const isAdmin = params.isAdmin === true;
 
     const where: Prisma.EventWhereInput = {};
 
+    if (!isAdmin) {
+      // Public listing: only future published events, always.
+      where.status = "PUBLISHED";
+    } else if (params.status) {
+      where.status = params.status;
+    }
+
     if (params.category) {
-      where.category = params.category;
+      where.categoryId = await resolveCategoryFilter(params.category, isAdmin);
     }
 
     if (params.search) {
@@ -38,11 +55,22 @@ export class EventsService implements EventsServiceContract {
       ];
     }
 
-    if (params.dateFrom || params.dateTo) {
-      where.date = {};
-      if (params.dateFrom) where.date.gte = new Date(params.dateFrom);
-      if (params.dateTo) where.date.lte = new Date(params.dateTo);
+    {
+      // Public listing stays future-only even when a range is requested
+      // (past bounds simply yield an empty slice via the ANDed conditions).
+      const dateFilter: Prisma.DateTimeFilter = {};
+      if (!isAdmin) dateFilter.gt = new Date();
+      if (params.dateFrom) dateFilter.gte = new Date(params.dateFrom);
+      if (params.dateTo) dateFilter.lte = new Date(params.dateTo);
+      if (Object.keys(dateFilter).length > 0) where.date = dateFilter;
     }
+
+    const cacheKey = { ...params, isAdmin } as unknown as Record<string, unknown>;
+    const cached = await getCachedEventList<{
+      data: ReturnType<typeof serializeEvent>[];
+      pagination: { page: number; limit: number; total: number; totalPages: number };
+    }>(cacheKey);
+    if (cached) return cached;
 
     const skip = (params.page - 1) * params.limit;
 
@@ -52,9 +80,7 @@ export class EventsService implements EventsServiceContract {
         skip,
         take: params.limit,
         orderBy: { date: "asc" },
-        include: {
-          createdBy: { select: { id: true, name: true } },
-        },
+        include: EVENT_INCLUDE,
       }),
       prisma.event.count({ where }),
     ]);
@@ -73,18 +99,20 @@ export class EventsService implements EventsServiceContract {
     return result;
   }
 
-  async getById(id: string) {
+  async getById(id: string, isAdmin = false) {
     const cached = await getCachedEvent<ReturnType<typeof serializeEvent>>(id);
-    if (cached) return cached;
+    if (cached) {
+      if (!isAdmin && cached.status !== "PUBLISHED") return null;
+      return cached;
+    }
 
     const event = await prisma.event.findUnique({
       where: { id },
-      include: {
-        createdBy: { select: { id: true, name: true } },
-      },
+      include: EVENT_INCLUDE,
     });
 
     if (!event) return null;
+    if (!isAdmin && event.status !== "PUBLISHED") return null;
 
     const result = serializeEvent(event);
     await cacheEvent(id, result);
@@ -99,9 +127,33 @@ export class EventsService implements EventsServiceContract {
     totalTickets: number;
     price: number;
     imageUrl?: string;
-    category?: string;
+    categoryId: string;
+    status?: EventStatus;
     createdById: string;
   }) {
+    const category = await prisma.category.findUnique({
+      where: { id: data.categoryId },
+    });
+    if (!category) {
+      throw new EventError("Категорію не знайдено", 404, "CATEGORY_INVALID");
+    }
+    if (!category.isActive) {
+      throw new EventError(
+        "Категорія неактивна і не може бути використана для нової події",
+        400,
+        "CATEGORY_INVALID",
+      );
+    }
+
+    const status = data.status ?? "DRAFT";
+    if (status === "PUBLISHED" && new Date(data.date).getTime() <= Date.now()) {
+      throw new EventError(
+        "Неможливо опублікувати подію з датою у минулому",
+        409,
+        "EVENT_PUBLISH_PAST",
+      );
+    }
+
     const event = await prisma.event.create({
       data: {
         title: data.title,
@@ -112,12 +164,11 @@ export class EventsService implements EventsServiceContract {
         availableTickets: data.totalTickets,
         price: data.price,
         imageUrl: data.imageUrl ?? null,
-        category: data.category ?? null,
+        status,
+        categoryId: data.categoryId,
         createdById: data.createdById,
       },
-      include: {
-        createdBy: { select: { id: true, name: true } },
-      },
+      include: EVENT_INCLUDE,
     });
 
     await invalidateEventCache();
@@ -134,7 +185,8 @@ export class EventsService implements EventsServiceContract {
       totalTickets?: number;
       price?: number;
       imageUrl?: string | null;
-      category?: string | null;
+      categoryId?: string;
+      status?: EventStatus;
     },
   ) {
     const existing = await prisma.event.findUnique({ where: { id } });
@@ -161,14 +213,41 @@ export class EventsService implements EventsServiceContract {
     }
     if (data.price !== undefined) updateData.price = data.price;
     if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
-    if (data.category !== undefined) updateData.category = data.category;
+
+    if (data.categoryId !== undefined) {
+      const category = await prisma.category.findUnique({
+        where: { id: data.categoryId },
+      });
+      if (!category) {
+        throw new EventError("Категорію не знайдено", 404, "CATEGORY_INVALID");
+      }
+      if (!category.isActive) {
+        throw new EventError(
+          "Категорія неактивна і не може бути використана для події",
+          400,
+          "CATEGORY_INVALID",
+        );
+      }
+      updateData.category = { connect: { id: data.categoryId } };
+    }
+
+    if (data.status !== undefined && data.status !== existing.status) {
+      assertTransitionAllowed(existing.status, data.status);
+      const effectiveDate = data.date !== undefined ? new Date(data.date) : existing.date;
+      if (data.status === "PUBLISHED" && effectiveDate.getTime() <= Date.now()) {
+        throw new EventError(
+          "Неможливо опублікувати подію з датою у минулому",
+          409,
+          "EVENT_PUBLISH_PAST",
+        );
+      }
+      updateData.status = data.status;
+    }
 
     const event = await prisma.event.update({
       where: { id },
       data: updateData,
-      include: {
-        createdBy: { select: { id: true, name: true } },
-      },
+      include: EVENT_INCLUDE,
     });
 
     await invalidateEventCache(id);
@@ -221,6 +300,34 @@ export class EventError extends Error {
   }
 }
 
+function assertTransitionAllowed(from: EventStatus, to: EventStatus): void {
+  const allowed = ALLOWED_TRANSITIONS[from] ?? [];
+  if (!allowed.includes(to)) {
+    throw new EventError(
+      "Недопустима зміна статусу події",
+      409,
+      "EVENT_STATUS_TRANSITION_INVALID",
+    );
+  }
+}
+
+// Anonymous filter accepts a category slug or ID. Unknown categories always
+// fail; inactive ones fail for non-admins (admins may inspect everything).
+async function resolveCategoryFilter(raw: string, isAdmin: boolean): Promise<string> {
+  const category = await prisma.category.findFirst({
+    where: { OR: [{ id: raw }, { slug: raw }] },
+    select: { id: true, isActive: true },
+  });
+  if (!category || (!isAdmin && !category.isActive)) {
+    throw new EventError(
+      "Категорію не знайдено або вона неактивна",
+      400,
+      "CATEGORY_INVALID",
+    );
+  }
+  return category.id;
+}
+
 function serializeEvent(event: {
   id: string;
   title: string;
@@ -231,7 +338,8 @@ function serializeEvent(event: {
   availableTickets: number;
   price: number | { toString(): string };
   imageUrl: string | null;
-  category: string | null;
+  status: EventStatus;
+  category: { id: string; name: string; slug: string };
   createdBy: { id: string; name: string };
   createdAt: Date;
 }) {
@@ -245,7 +353,12 @@ function serializeEvent(event: {
     availableTickets: event.availableTickets,
     price: Number(event.price),
     imageUrl: event.imageUrl,
-    category: event.category,
+    status: event.status,
+    category: {
+      id: event.category.id,
+      name: event.category.name,
+      slug: event.category.slug,
+    },
     createdBy: event.createdBy,
     createdAt: event.createdAt.toISOString(),
   };

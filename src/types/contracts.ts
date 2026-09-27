@@ -1,6 +1,8 @@
 import type {
   Role,
+  EventStatus,
   EventResponse,
+  CategoryResponse,
   BookingResponse,
   AdminBookingResponse,
   HealthStatus,
@@ -51,11 +53,13 @@ export interface EventsServiceContract {
     search?: string;
     dateFrom?: string;
     dateTo?: string;
+    status?: EventStatus;
+    isAdmin?: boolean;
   }): Promise<{
     data: EventResponse[];
     pagination: { page: number; limit: number; total: number; totalPages: number };
   }>;
-  getById(id: string): Promise<EventResponse | null>;
+  getById(id: string, isAdmin?: boolean): Promise<EventResponse | null>;
   create(data: {
     title: string;
     description: string;
@@ -64,7 +68,8 @@ export interface EventsServiceContract {
     totalTickets: number;
     price: number;
     imageUrl?: string;
-    category?: string;
+    categoryId: string;
+    status?: EventStatus;
     createdById: string;
   }): Promise<EventResponse>;
   update(
@@ -77,9 +82,20 @@ export interface EventsServiceContract {
       totalTickets?: number;
       price?: number;
       imageUrl?: string | null;
-      category?: string | null;
+      categoryId?: string;
+      status?: EventStatus;
     },
   ): Promise<EventResponse | null>;
+  delete(id: string): Promise<boolean>;
+}
+
+export interface CategoriesServiceContract {
+  list(isAdmin?: boolean): Promise<CategoryResponse[]>;
+  create(data: { name: string; slug: string }): Promise<CategoryResponse>;
+  update(
+    id: string,
+    data: { name?: string; isActive?: boolean },
+  ): Promise<CategoryResponse | null>;
   delete(id: string): Promise<boolean>;
 }
 
@@ -120,6 +136,7 @@ export interface AdminServiceContract {
 export interface AppDependencies {
   authService: AuthServiceContract;
   eventsService: EventsServiceContract;
+  categoriesService: CategoriesServiceContract;
   bookingsService: BookingsServiceContract;
   adminService: AdminServiceContract;
   tokenBlacklist: TokenBlacklist;

@@ -23,6 +23,7 @@ export async function eventsRoutes(
   prefix: string,
   service: EventsServiceContract,
   authenticate: AuthenticateHandler,
+  optionalAuthenticate: AuthenticateHandler,
 ): Promise<void> {
   const controller = new EventsController(service);
 
@@ -31,10 +32,13 @@ export async function eventsRoutes(
     {
       schema: {
         tags: ["Events"],
-        description: "List events with pagination and filtering",
+        description:
+          "List events with pagination and filtering (public sees future published events only; admins may filter by status)",
         querystring: toJsonSchema(eventListQuerySchema),
         response: { 200: toJsonSchema(eventListResponseSchema) },
+        security: [{ bearerAuth: [] }],
       },
+      preHandler: [optionalAuthenticate],
     },
     controller.list,
   );
@@ -44,10 +48,13 @@ export async function eventsRoutes(
     {
       schema: {
         tags: ["Events"],
-        description: "Get event details by ID",
+        description:
+          "Get event details by ID (non-published events are visible to admins only)",
         params: toJsonSchema(eventIdParamSchema),
         response: { 200: toJsonSchema(eventResponseSchema) },
+        security: [{ bearerAuth: [] }],
       },
+      preHandler: [optionalAuthenticate],
     },
     controller.getById,
   );
@@ -72,7 +79,8 @@ export async function eventsRoutes(
     {
       schema: {
         tags: ["Events"],
-        description: "Update an event (Admin only)",
+        description:
+          "Update an event: fields, category, or lifecycle status DRAFT→PUBLISHED→CANCELLED (Admin only)",
         body: toJsonSchema(updateEventBodySchema),
         params: toJsonSchema(eventIdParamSchema),
         security: [{ bearerAuth: [] }],

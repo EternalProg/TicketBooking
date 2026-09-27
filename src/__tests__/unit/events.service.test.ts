@@ -9,6 +9,11 @@ const mockPrismaEvent = vi.hoisted(() => ({
   count: vi.fn(),
 }));
 
+const mockPrismaCategory = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  findUnique: vi.fn(),
+}));
+
 const mockPrismaBooking = vi.hoisted(() => ({
   count: vi.fn(),
 }));
@@ -16,6 +21,7 @@ const mockPrismaBooking = vi.hoisted(() => ({
 vi.mock("../../lib/prisma.js", () => ({
   prisma: {
     event: mockPrismaEvent,
+    category: mockPrismaCategory,
     booking: mockPrismaBooking,
   },
 }));
@@ -37,13 +43,15 @@ function makeEvent(overrides: Record<string, unknown> = {}) {
     id: "event-1",
     title: "Test Event",
     description: "Description",
-    date: new Date("2026-06-01T18:00:00Z"),
+    date: new Date("2028-06-01T18:00:00Z"),
     location: "Location",
     totalTickets: 100,
     availableTickets: 100,
     price: 50,
     imageUrl: null,
-    category: "Music",
+    status: "PUBLISHED",
+    categoryId: "cat-music",
+    category: { id: "cat-music", name: "Музика", slug: "music" },
     createdBy: { id: "admin-1", name: "Admin" },
     createdAt: new Date("2026-01-01T00:00:00Z"),
     ...overrides,
@@ -55,15 +63,16 @@ function serialize(e: ReturnType<typeof makeEvent>) {
     id: e.id,
     title: e.title,
     description: e.description,
-    date: e.date.toISOString(),
+    date: (e.date as Date).toISOString(),
     location: e.location,
     totalTickets: e.totalTickets,
     availableTickets: e.availableTickets,
     price: Number(e.price),
     imageUrl: e.imageUrl,
+    status: e.status,
     category: e.category,
     createdBy: e.createdBy,
-    createdAt: e.createdAt.toISOString(),
+    createdAt: (e.createdAt as Date).toISOString(),
   };
 }
 
@@ -90,6 +99,33 @@ describe("EventsService", () => {
       expect(mockPrismaEvent.findMany).not.toHaveBeenCalled();
     });
 
+    it("should restrict public listing to future published events", async () => {
+      mockRedis.getCachedEventList.mockResolvedValue(null);
+      mockPrismaEvent.findMany.mockResolvedValue([]);
+      mockPrismaEvent.count.mockResolvedValue(0);
+
+      await service.list(params);
+      expect(mockPrismaEvent.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            status: "PUBLISHED",
+            date: expect.objectContaining({ gt: expect.any(Date) }),
+          }),
+        }),
+      );
+    });
+
+    it("should let admins filter by status without the public visibility guard", async () => {
+      mockRedis.getCachedEventList.mockResolvedValue(null);
+      mockPrismaEvent.findMany.mockResolvedValue([]);
+      mockPrismaEvent.count.mockResolvedValue(0);
+
+      await service.list({ ...params, isAdmin: true, status: "DRAFT" });
+      expect(mockPrismaEvent.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { status: "DRAFT" } }),
+      );
+    });
+
     it("should query Prisma and cache on miss", async () => {
       mockRedis.getCachedEventList.mockResolvedValue(null);
       mockPrismaEvent.findMany.mockResolvedValue([makeEvent()]);
@@ -101,15 +137,53 @@ describe("EventsService", () => {
       expect(mockRedis.cacheEventList).toHaveBeenCalled();
     });
 
-    it("should filter by category", async () => {
+    it("should resolve category slug to categoryId", async () => {
       mockRedis.getCachedEventList.mockResolvedValue(null);
+      mockPrismaCategory.findFirst.mockResolvedValue({ id: "cat-1", isActive: true });
       mockPrismaEvent.findMany.mockResolvedValue([]);
       mockPrismaEvent.count.mockResolvedValue(0);
 
-      await service.list({ ...params, category: "Music" });
-      expect(mockPrismaEvent.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { category: "Music" } }),
+      await service.list({ ...params, category: "music" });
+      expect(mockPrismaCategory.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { OR: [{ id: "music" }, { slug: "music" }] },
+        }),
       );
+      expect(mockPrismaEvent.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ categoryId: "cat-1" }),
+        }),
+      );
+    });
+
+    it("should reject unknown category filter with 400 and stable code", async () => {
+      mockRedis.getCachedEventList.mockResolvedValue(null);
+      mockPrismaCategory.findFirst.mockResolvedValue(null);
+
+      await expect(service.list({ ...params, category: "nope" })).rejects.toMatchObject({
+        statusCode: 400,
+        code: "CATEGORY_INVALID",
+      });
+      expect(mockPrismaEvent.findMany).not.toHaveBeenCalled();
+    });
+
+    it("should reject inactive category filter for non-admins but allow it for admins", async () => {
+      mockRedis.getCachedEventList.mockResolvedValue(null);
+      mockPrismaCategory.findFirst.mockResolvedValue({ id: "cat-1", isActive: false });
+      mockPrismaEvent.findMany.mockResolvedValue([]);
+      mockPrismaEvent.count.mockResolvedValue(0);
+
+      await expect(service.list({ ...params, category: "music" })).rejects.toMatchObject({
+        statusCode: 400,
+        code: "CATEGORY_INVALID",
+      });
+
+      const result = await service.list({
+        ...params,
+        category: "music",
+        isAdmin: true,
+      });
+      expect(result.pagination.total).toBe(0);
     });
 
     it("should search by title or description", async () => {
@@ -120,9 +194,9 @@ describe("EventsService", () => {
       await service.list({ ...params, search: "Test" });
       expect(mockPrismaEvent.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: {
+          where: expect.objectContaining({
             OR: [{ title: { contains: "Test" } }, { description: { contains: "Test" } }],
-          },
+          }),
         }),
       );
     });
@@ -144,15 +218,16 @@ describe("EventsService", () => {
       await service.list({
         page: 1,
         limit: 10,
-        dateFrom: "2026-06-01T00:00:00Z",
-        dateTo: "2026-07-01T00:00:00Z",
+        isAdmin: true,
+        dateFrom: "2028-06-01T00:00:00Z",
+        dateTo: "2028-07-01T00:00:00Z",
       });
       expect(mockPrismaEvent.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             date: {
-              gte: new Date("2026-06-01T00:00:00Z"),
-              lte: new Date("2026-07-01T00:00:00Z"),
+              gte: new Date("2028-06-01T00:00:00Z"),
+              lte: new Date("2028-07-01T00:00:00Z"),
             },
           }),
         }),
@@ -170,6 +245,17 @@ describe("EventsService", () => {
       expect(mockPrismaEvent.findUnique).not.toHaveBeenCalled();
     });
 
+    it("should hide cached non-published events from non-admins", async () => {
+      const cached = serialize(makeEvent({ status: "DRAFT" }));
+      mockRedis.getCachedEvent.mockResolvedValue(cached);
+
+      const anonymous = await service.getById("event-1");
+      expect(anonymous).toBeNull();
+
+      const admin = await service.getById("event-1", true);
+      expect(admin).toEqual(cached);
+    });
+
     it("should query Prisma and cache on miss", async () => {
       mockRedis.getCachedEvent.mockResolvedValue(null);
       mockPrismaEvent.findUnique.mockResolvedValue(makeEvent());
@@ -177,6 +263,17 @@ describe("EventsService", () => {
       const result = await service.getById("event-1");
       expect(result).toEqual(serialize(makeEvent()));
       expect(mockRedis.cacheEvent).toHaveBeenCalled();
+    });
+
+    it("should return null for non-published events to non-admins", async () => {
+      mockRedis.getCachedEvent.mockResolvedValue(null);
+      mockPrismaEvent.findUnique.mockResolvedValue(makeEvent({ status: "CANCELLED" }));
+
+      expect(await service.getById("event-1")).toBeNull();
+      expect(mockRedis.cacheEvent).not.toHaveBeenCalled();
+      expect(await service.getById("event-1", true)).toEqual(
+        serialize(makeEvent({ status: "CANCELLED" })),
+      );
     });
 
     it("should return null when not found", async () => {
@@ -190,6 +287,21 @@ describe("EventsService", () => {
   });
 
   describe("create", () => {
+    const validBody = {
+      title: "New Event",
+      description: "Desc",
+      date: "2028-08-01T18:00:00Z",
+      location: "Loc",
+      totalTickets: 50,
+      price: 25,
+      categoryId: "cat-1",
+      createdById: "admin-1",
+    };
+
+    beforeEach(() => {
+      mockPrismaCategory.findUnique.mockResolvedValue({ id: "cat-1", isActive: true });
+    });
+
     it("should create event and invalidate cache", async () => {
       const created = makeEvent({
         title: "New Event",
@@ -199,18 +311,46 @@ describe("EventsService", () => {
       });
       mockPrismaEvent.create.mockResolvedValue(created);
 
-      const result = await service.create({
-        title: "New Event",
-        description: "Desc",
-        date: "2026-08-01T18:00:00Z",
-        location: "Loc",
-        totalTickets: 50,
-        price: 25,
-        createdById: "admin-1",
-      });
+      const result = await service.create(validBody);
 
       expect(result).toEqual(serialize(created));
+      expect(mockPrismaEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: "DRAFT", categoryId: "cat-1" }),
+        }),
+      );
       expect(mockRedis.invalidateEventCache).toHaveBeenCalled();
+    });
+
+    it("should reject unknown categoryId with 404 and stable code", async () => {
+      mockPrismaCategory.findUnique.mockResolvedValue(null);
+
+      await expect(service.create(validBody)).rejects.toMatchObject({
+        statusCode: 404,
+        code: "CATEGORY_INVALID",
+      });
+      expect(mockPrismaEvent.create).not.toHaveBeenCalled();
+    });
+
+    it("should reject inactive categoryId with 400 and stable code", async () => {
+      mockPrismaCategory.findUnique.mockResolvedValue({ id: "cat-1", isActive: false });
+
+      await expect(service.create(validBody)).rejects.toMatchObject({
+        statusCode: 400,
+        code: "CATEGORY_INVALID",
+      });
+      expect(mockPrismaEvent.create).not.toHaveBeenCalled();
+    });
+
+    it("should reject publishing a past event with 409 and stable code", async () => {
+      await expect(
+        service.create({
+          ...validBody,
+          date: "2020-01-01T18:00:00Z",
+          status: "PUBLISHED",
+        }),
+      ).rejects.toMatchObject({ statusCode: 409, code: "EVENT_PUBLISH_PAST" });
+      expect(mockPrismaEvent.create).not.toHaveBeenCalled();
     });
   });
 
@@ -278,6 +418,71 @@ describe("EventsService", () => {
           data: expect.objectContaining({ totalTickets: 90, availableTickets: 70 }),
         }),
       );
+    });
+
+    it("should allow DRAFT→PUBLISHED for a future event", async () => {
+      const existing = makeEvent({
+        status: "DRAFT",
+        date: new Date("2028-09-01T18:00:00Z"),
+      });
+      mockPrismaEvent.findUnique.mockResolvedValue(existing);
+      mockPrismaEvent.update.mockResolvedValue({ ...existing, status: "PUBLISHED" });
+
+      const result = await service.update("event-1", { status: "PUBLISHED" });
+      expect(result?.status).toBe("PUBLISHED");
+    });
+
+    it("should reject PUBLISHED→DRAFT with 409 and stable code", async () => {
+      mockPrismaEvent.findUnique.mockResolvedValue(makeEvent({ status: "PUBLISHED" }));
+
+      await expect(service.update("event-1", { status: "DRAFT" })).rejects.toMatchObject({
+        statusCode: 409,
+        code: "EVENT_STATUS_TRANSITION_INVALID",
+      });
+      expect(mockPrismaEvent.update).not.toHaveBeenCalled();
+    });
+
+    it("should reject any transition from CANCELLED with 409", async () => {
+      mockPrismaEvent.findUnique.mockResolvedValue(makeEvent({ status: "CANCELLED" }));
+
+      await expect(
+        service.update("event-1", { status: "PUBLISHED" }),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: "EVENT_STATUS_TRANSITION_INVALID",
+      });
+      expect(mockPrismaEvent.update).not.toHaveBeenCalled();
+    });
+
+    it("should reject publishing a past event with 409 and stable code", async () => {
+      mockPrismaEvent.findUnique.mockResolvedValue(
+        makeEvent({ status: "DRAFT", date: new Date("2020-01-01T18:00:00Z") }),
+      );
+
+      await expect(
+        service.update("event-1", { status: "PUBLISHED" }),
+      ).rejects.toMatchObject({ statusCode: 409, code: "EVENT_PUBLISH_PAST" });
+      expect(mockPrismaEvent.update).not.toHaveBeenCalled();
+    });
+
+    it("should reject update to unknown category with 404", async () => {
+      mockPrismaEvent.findUnique.mockResolvedValue(makeEvent());
+      mockPrismaCategory.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.update("event-1", { categoryId: "nope" }),
+      ).rejects.toMatchObject({ statusCode: 404, code: "CATEGORY_INVALID" });
+      expect(mockPrismaEvent.update).not.toHaveBeenCalled();
+    });
+
+    it("should reject update to inactive category with 400", async () => {
+      mockPrismaEvent.findUnique.mockResolvedValue(makeEvent());
+      mockPrismaCategory.findUnique.mockResolvedValue({ id: "cat-2", isActive: false });
+
+      await expect(
+        service.update("event-1", { categoryId: "cat-2" }),
+      ).rejects.toMatchObject({ statusCode: 400, code: "CATEGORY_INVALID" });
+      expect(mockPrismaEvent.update).not.toHaveBeenCalled();
     });
   });
 

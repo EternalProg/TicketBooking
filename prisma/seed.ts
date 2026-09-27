@@ -2,6 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { PrismaMariaDb } from "@prisma/adapter-mariadb";
 import bcrypt from "bcryptjs";
+import { CATEGORY_SEED_DATA } from "../src/modules/categories/category-data.js";
 
 function buildAdapter(): PrismaMariaDb {
   const url = new URL(
@@ -55,6 +56,26 @@ async function main() {
 
   console.log(`Created user: ${user.email}`);
 
+  // Categories first: events reference them via categoryId. Upsert by slug so
+  // re-running the seed (e.g. after the data migration, which inserts the
+  // same fixed rows) never creates duplicates.
+  const categoryIds = new Map<string, string>();
+  for (const category of CATEGORY_SEED_DATA) {
+    const row = await prisma.category.upsert({
+      where: { slug: category.slug },
+      update: {},
+      create: { name: category.name, slug: category.slug, isActive: true },
+    });
+    categoryIds.set(category.slug, row.id);
+    console.log(`Ensured category: ${row.name} (${row.slug})`);
+  }
+
+  function categoryId(slug: string): string {
+    const id = categoryIds.get(slug);
+    if (!id) throw new Error(`Unknown category slug in seed: ${slug}`);
+    return id;
+  }
+
   const events = [
     {
       title: "Вечір джазу під відкритим небом",
@@ -64,7 +85,8 @@ async function main() {
       totalTickets: 200,
       availableTickets: 200,
       price: 150.0,
-      category: "Музика",
+      status: "PUBLISHED" as const,
+      categoryId: categoryId("music"),
       createdById: admin.id,
     },
     {
@@ -75,7 +97,8 @@ async function main() {
       totalTickets: 150,
       availableTickets: 150,
       price: 80.0,
-      category: "Театр",
+      status: "PUBLISHED" as const,
+      categoryId: categoryId("theatre"),
       createdById: admin.id,
     },
     {
@@ -86,7 +109,8 @@ async function main() {
       totalTickets: 100,
       availableTickets: 100,
       price: 50.0,
-      category: "Мистецтво",
+      status: "PUBLISHED" as const,
+      categoryId: categoryId("art"),
       createdById: admin.id,
     },
     {
@@ -97,7 +121,8 @@ async function main() {
       totalTickets: 300,
       availableTickets: 300,
       price: 0,
-      category: "Наука",
+      status: "PUBLISHED" as const,
+      categoryId: categoryId("science"),
       createdById: admin.id,
     },
     {
@@ -108,7 +133,8 @@ async function main() {
       totalTickets: 250,
       availableTickets: 250,
       price: 100.0,
-      category: "Спорт",
+      status: "PUBLISHED" as const,
+      categoryId: categoryId("sport"),
       createdById: admin.id,
     },
     {
@@ -119,7 +145,8 @@ async function main() {
       totalTickets: 180,
       availableTickets: 180,
       price: 120.0,
-      category: "Кіно",
+      status: "PUBLISHED" as const,
+      categoryId: categoryId("cinema"),
       createdById: admin.id,
     },
     {
@@ -130,14 +157,39 @@ async function main() {
       totalTickets: 500,
       availableTickets: 500,
       price: 60.0,
-      category: "Фестивалі",
+      status: "PUBLISHED" as const,
+      categoryId: categoryId("festivals"),
+      createdById: admin.id,
+    },
+    {
+      title: "Конференція: Майбутнє освіти",
+      description: "Чернетка програми конференції: доповіді та панельні дискусії",
+      date: new Date("2027-09-18T10:00:00Z"),
+      location: "Конгрес-центр",
+      totalTickets: 220,
+      availableTickets: 220,
+      price: 200.0,
+      status: "DRAFT" as const,
+      categoryId: categoryId("conferences"),
+      createdById: admin.id,
+    },
+    {
+      title: "Кінопоказ: Ретроспектива (скасовано)",
+      description: "Показ скасовано організатором; приклад скасованої події",
+      date: new Date("2027-10-02T19:00:00Z"),
+      location: "Кінотеатр «Жовтень»",
+      totalTickets: 120,
+      availableTickets: 120,
+      price: 90.0,
+      status: "CANCELLED" as const,
+      categoryId: categoryId("cinema"),
       createdById: admin.id,
     },
   ];
 
   for (const eventData of events) {
     const event = await prisma.event.create({ data: eventData });
-    console.log(`Created event: ${event.title} (₴${event.price})`);
+    console.log(`Created event: ${event.title} (₴${event.price}) [${eventData.status}]`);
   }
 
   console.log("Seeding complete!");
