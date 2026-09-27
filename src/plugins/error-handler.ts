@@ -1,10 +1,16 @@
-import type { FastifyInstance, FastifyError, FastifyReply, FastifyRequest } from "fastify";
+import type {
+  FastifyInstance,
+  FastifyError,
+  FastifyReply,
+  FastifyRequest,
+} from "fastify";
 import { ZodError } from "zod";
 
 interface ErrorResponse {
   statusCode: number;
   error: string;
   message: string;
+  code?: string;
   details?: unknown;
 }
 
@@ -16,7 +22,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler(
     (error: FastifyError | ZodError, request: FastifyRequest, reply: FastifyReply) => {
       const statusCode =
-        (error instanceof ZodError)
+        error instanceof ZodError
           ? 400
           : isFastifyError(error) && error.statusCode
             ? error.statusCode
@@ -36,6 +42,13 @@ export function registerErrorHandler(app: FastifyInstance): void {
         response.error = "ValidationError";
         response.message = "Request validation failed";
         response.details = error.validation;
+      } else if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        typeof (error as { code?: unknown }).code === "string"
+      ) {
+        response.code = (error as { code: string }).code;
       }
 
       if (response.statusCode >= 500) {

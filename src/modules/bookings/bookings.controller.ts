@@ -26,6 +26,7 @@ export class BookingsController {
           statusCode: be.statusCode,
           error: getErrorLabel(be.statusCode),
           message: be.message,
+          ...(be.code ? { code: be.code } : {}),
         });
       }
       throw err;
@@ -69,6 +70,7 @@ export class BookingsController {
           statusCode: be.statusCode,
           error: getErrorLabel(be.statusCode),
           message: be.message,
+          ...(be.code ? { code: be.code } : {}),
         });
       }
       throw err;

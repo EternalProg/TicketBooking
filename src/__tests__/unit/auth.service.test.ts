@@ -91,6 +91,16 @@ describe("AuthService", () => {
       expect(mockPrismaUser.create).not.toHaveBeenCalled();
     });
 
+    it("should map Prisma P2002 race on create to ConflictError (409)", async () => {
+      mockPrismaUser.findUnique.mockResolvedValue(null);
+      (bcrypt.hash as any).mockResolvedValue("hashed-password");
+      mockPrismaUser.create.mockRejectedValue({ code: "P2002" });
+
+      await expect(
+        service.register({ email: "race@test.com", password: "secret123", name: "Race" }),
+      ).rejects.toThrow(ConflictError);
+    });
+
     it("should register with minimal valid fields", async () => {
       mockPrismaUser.findUnique.mockResolvedValue(null);
       (bcrypt.hash as any).mockResolvedValue("hashed");
@@ -155,6 +165,7 @@ describe("AuthService", () => {
   describe("refreshToken", () => {
     it("should return a new access token", async () => {
       mockJwt.verifyRefreshToken.mockReturnValue({ id: "user-1", jti: "old-jti" });
+      mockBlacklist.isBlacklisted.mockResolvedValue(false);
       mockPrismaUser.findUnique.mockResolvedValue({ id: "user-1", role: "USER" });
       mockJwt.generateAccessToken.mockReturnValue("new-access-token");
 
@@ -171,8 +182,20 @@ describe("AuthService", () => {
 
     it("should throw UnauthorizedError when user not found", async () => {
       mockJwt.verifyRefreshToken.mockReturnValue({ id: "missing", jti: "jti" });
+      mockBlacklist.isBlacklisted.mockResolvedValue(false);
       mockPrismaUser.findUnique.mockResolvedValue(null);
       await expect(service.refreshToken("token")).rejects.toThrow(UnauthorizedError);
+    });
+
+    it("should throw UnauthorizedError when the refresh JTI is blacklisted", async () => {
+      mockJwt.verifyRefreshToken.mockReturnValue({ id: "user-1", jti: "revoked-jti" });
+      mockBlacklist.isBlacklisted.mockResolvedValue(true);
+
+      await expect(service.refreshToken("revoked-token")).rejects.toThrow(
+        UnauthorizedError,
+      );
+      expect(mockBlacklist.isBlacklisted).toHaveBeenCalledWith("revoked-jti");
+      expect(mockPrismaUser.findUnique).not.toHaveBeenCalled();
     });
   });
 

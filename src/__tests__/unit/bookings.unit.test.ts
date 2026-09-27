@@ -40,6 +40,9 @@ describe("Bookings — POST /api/bookings", () => {
       payload: { eventId: "test-event-1", quantity: 1 },
     });
     expect(response.statusCode).toBe(409);
+    const body = response.json();
+    expect(body.statusCode).toBe(409);
+    expect(body).toHaveProperty("message");
   });
 
   it("should reject oversell with 409", async () => {

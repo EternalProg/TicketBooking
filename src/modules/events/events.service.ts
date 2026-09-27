@@ -147,6 +147,14 @@ export class EventsService implements EventsServiceContract {
     if (data.date !== undefined) updateData.date = new Date(data.date);
     if (data.location !== undefined) updateData.location = data.location;
     if (data.totalTickets !== undefined) {
+      const soldTickets = existing.totalTickets - existing.availableTickets;
+      if (data.totalTickets < soldTickets) {
+        throw new EventError(
+          "Нова кількість квитків не може бути меншою за кількість вже проданих квитків",
+          409,
+          "EVENT_CAPACITY_BELOW_SOLD",
+        );
+      }
       const diff = data.totalTickets - existing.totalTickets;
       updateData.totalTickets = data.totalTickets;
       updateData.availableTickets = existing.availableTickets + diff;
@@ -171,9 +179,45 @@ export class EventsService implements EventsServiceContract {
     const existing = await prisma.event.findUnique({ where: { id } });
     if (!existing) return false;
 
-    await prisma.event.delete({ where: { id } });
+    const bookingCount = await prisma.booking.count({ where: { eventId: id } });
+    if (bookingCount > 0) {
+      throw new EventError(
+        "Неможливо видалити подію, оскільки на неї вже є бронювання",
+        409,
+        "EVENT_HAS_BOOKINGS",
+      );
+    }
+
+    try {
+      await prisma.event.delete({ where: { id } });
+    } catch (err) {
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        (err as { code?: string }).code === "P2003"
+      ) {
+        throw new EventError(
+          "Неможливо видалити подію, оскільки на неї вже є бронювання",
+          409,
+          "EVENT_HAS_BOOKINGS",
+        );
+      }
+      throw err;
+    }
     await invalidateEventCache(id);
     return true;
+  }
+}
+
+export class EventError extends Error {
+  constructor(
+    message: string,
+    public statusCode: number,
+    public code?: string,
+  ) {
+    super(message);
+    this.name = "EventError";
   }
 }
 

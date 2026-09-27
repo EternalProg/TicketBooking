@@ -24,12 +24,20 @@ vi.mock("../../lib/redis.js", () => ({
   invalidateEventCache: vi.fn(),
 }));
 
+vi.mock("../../lib/logger.js", () => ({
+  logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
 vi.mock("../../generated/prisma/client.js", () => ({
   BookingStatus: { CONFIRMED: "CONFIRMED", CANCELLED: "CANCELLED" },
 }));
 
 import { BookingsService } from "../../modules/bookings/bookings.service.js";
 import * as redisModule from "../../lib/redis.js";
+import { logger } from "../../lib/logger.js";
+
+const FUTURE_DATE = new Date("2030-06-01T18:00:00Z");
+const PAST_DATE = new Date("2020-06-01T18:00:00Z");
 
 function makeBooking(overrides: Record<string, unknown> = {}) {
   return {
@@ -103,7 +111,7 @@ describe("BookingsService", () => {
   describe("create", () => {
     it("should create a booking successfully", async () => {
       mockTx.$queryRawUnsafe.mockResolvedValue([
-        { id: "event-1", availableTickets: 100, price: "50.00" },
+        { id: "event-1", availableTickets: 100, price: "50.00", date: FUTURE_DATE },
       ]);
       mockTx.booking.findUnique.mockResolvedValue(null);
       mockTx.booking.create.mockResolvedValue(makeBooking());
@@ -126,7 +134,7 @@ describe("BookingsService", () => {
 
     it("should reject with 409 when not enough tickets", async () => {
       mockTx.$queryRawUnsafe.mockResolvedValue([
-        { id: "event-1", availableTickets: 1, price: "50.00" },
+        { id: "event-1", availableTickets: 1, price: "50.00", date: FUTURE_DATE },
       ]);
       mockTx.booking.findUnique.mockResolvedValue(null);
       await expect(service.create("user-1", "event-1", 5)).rejects.toMatchObject({
@@ -136,7 +144,7 @@ describe("BookingsService", () => {
 
     it("should reject duplicate with 409", async () => {
       mockTx.$queryRawUnsafe.mockResolvedValue([
-        { id: "event-1", availableTickets: 100, price: "50.00" },
+        { id: "event-1", availableTickets: 100, price: "50.00", date: FUTURE_DATE },
       ]);
       mockTx.booking.findUnique.mockResolvedValue(makeBooking({ status: "CONFIRMED" }));
       await expect(service.create("user-1", "event-1", 2)).rejects.toMatchObject({
@@ -144,9 +152,22 @@ describe("BookingsService", () => {
       });
     });
 
-    it("should reactivate cancelled booking and adjust tickets", async () => {
+    it("should reject booking for a past event with 409 and stable code", async () => {
       mockTx.$queryRawUnsafe.mockResolvedValue([
-        { id: "event-1", availableTickets: 100, price: "50.00" },
+        { id: "event-1", availableTickets: 100, price: "50.00", date: PAST_DATE },
+      ]);
+      mockTx.booking.findUnique.mockResolvedValue(null);
+      await expect(service.create("user-1", "event-1", 2)).rejects.toMatchObject({
+        statusCode: 409,
+        code: "BOOKING_EVENT_PAST",
+      });
+      expect(mockTx.booking.create).not.toHaveBeenCalled();
+      expect(mockTx.event.update).not.toHaveBeenCalled();
+    });
+
+    it("should reactivate cancelled booking and decrement the FULL new quantity", async () => {
+      mockTx.$queryRawUnsafe.mockResolvedValue([
+        { id: "event-1", availableTickets: 100, price: "50.00", date: FUTURE_DATE },
       ]);
       mockTx.booking.findUnique.mockResolvedValue(
         makeBooking({ status: "CANCELLED", quantity: 1, totalPrice: 50 }),
@@ -159,8 +180,39 @@ describe("BookingsService", () => {
       expect(result).toEqual(serialize(makeBooking({ quantity: 3, totalPrice: 150 })));
       expect(mockTx.event.update).toHaveBeenCalledWith({
         where: { id: "event-1" },
+        data: { availableTickets: { decrement: 3 } },
+      });
+    });
+
+    it("should decrement full quantity on same-quantity rebooking (not zero)", async () => {
+      mockTx.$queryRawUnsafe.mockResolvedValue([
+        { id: "event-1", availableTickets: 100, price: "50.00", date: FUTURE_DATE },
+      ]);
+      mockTx.booking.findUnique.mockResolvedValue(
+        makeBooking({ status: "CANCELLED", quantity: 2, totalPrice: 100 }),
+      );
+      mockTx.booking.update.mockResolvedValue(makeBooking());
+
+      await service.create("user-1", "event-1", 2);
+      expect(mockTx.event.update).toHaveBeenCalledWith({
+        where: { id: "event-1" },
         data: { availableTickets: { decrement: 2 } },
       });
+    });
+
+    it("should still succeed when cache invalidation fails after commit", async () => {
+      mockTx.$queryRawUnsafe.mockResolvedValue([
+        { id: "event-1", availableTickets: 100, price: "50.00", date: FUTURE_DATE },
+      ]);
+      mockTx.booking.findUnique.mockResolvedValue(null);
+      mockTx.booking.create.mockResolvedValue(makeBooking());
+      vi.mocked(redisModule.invalidateEventCache).mockRejectedValueOnce(
+        new Error("redis down"),
+      );
+
+      const result = await service.create("user-1", "event-1", 2);
+      expect(result).toEqual(serialize(makeBooking()));
+      expect(logger.warn).toHaveBeenCalled();
     });
   });
 
@@ -200,7 +252,7 @@ describe("BookingsService", () => {
   describe("cancel", () => {
     it("should cancel and return tickets", async () => {
       mockTx.booking.findUnique.mockResolvedValue(
-        makeBooking({ event: { id: "event-1" } }),
+        makeBooking({ event: { id: "event-1", date: FUTURE_DATE } }),
       );
       mockTx.booking.update.mockResolvedValue(undefined);
       mockTx.event.update.mockResolvedValue(undefined);
@@ -213,6 +265,33 @@ describe("BookingsService", () => {
       });
     });
 
+    it("should allow cancel more than 24h before the event", async () => {
+      const eventDate = new Date(Date.now() + 48 * 60 * 60 * 1000);
+      mockTx.booking.findUnique.mockResolvedValue(
+        makeBooking({ event: { id: "event-1", date: eventDate } }),
+      );
+      mockTx.booking.update.mockResolvedValue(undefined);
+      mockTx.event.update.mockResolvedValue(undefined);
+
+      const result = await service.cancel("booking-1", "user-1");
+      expect(result).toEqual({ id: "booking-1", status: "CANCELLED" });
+      expect(mockTx.event.update).toHaveBeenCalled();
+    });
+
+    it("should reject cancel within 24h of the event with 409 and stable code", async () => {
+      const eventDate = new Date(Date.now() + 12 * 60 * 60 * 1000);
+      mockTx.booking.findUnique.mockResolvedValue(
+        makeBooking({ event: { id: "event-1", date: eventDate } }),
+      );
+
+      await expect(service.cancel("booking-1", "user-1")).rejects.toMatchObject({
+        statusCode: 409,
+        code: "BOOKING_CANCEL_WINDOW_CLOSED",
+      });
+      expect(mockTx.booking.update).not.toHaveBeenCalled();
+      expect(mockTx.event.update).not.toHaveBeenCalled();
+    });
+
     it("should throw 404 when booking not found", async () => {
       mockTx.booking.findUnique.mockResolvedValue(null);
       await expect(service.cancel("nope", "user-1")).rejects.toMatchObject({
@@ -222,7 +301,7 @@ describe("BookingsService", () => {
 
     it("should throw 403 for another user's booking", async () => {
       mockTx.booking.findUnique.mockResolvedValue(
-        makeBooking({ userId: "other", event: { id: "event-1" } }),
+        makeBooking({ userId: "other", event: { id: "event-1", date: FUTURE_DATE } }),
       );
       await expect(service.cancel("booking-1", "user-1")).rejects.toMatchObject({
         statusCode: 403,
@@ -231,7 +310,10 @@ describe("BookingsService", () => {
 
     it("should throw 400 when already cancelled", async () => {
       mockTx.booking.findUnique.mockResolvedValue(
-        makeBooking({ status: "CANCELLED", event: { id: "event-1" } }),
+        makeBooking({
+          status: "CANCELLED",
+          event: { id: "event-1", date: FUTURE_DATE },
+        }),
       );
       await expect(service.cancel("booking-1", "user-1")).rejects.toMatchObject({
         statusCode: 400,

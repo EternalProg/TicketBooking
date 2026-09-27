@@ -21,16 +21,28 @@ export class AuthService implements AuthServiceContract {
 
     const hashedPassword = await bcrypt.hash(data.password, 12);
 
-    const user = await prisma.user.create({
-      data: {
-        email: data.email,
-        password: hashedPassword,
-        name: data.name,
-      },
-      select: { id: true, email: true, name: true, role: true },
-    });
+    try {
+      const user = await prisma.user.create({
+        data: {
+          email: data.email,
+          password: hashedPassword,
+          name: data.name,
+        },
+        select: { id: true, email: true, name: true, role: true },
+      });
 
-    return user;
+      return user;
+    } catch (err) {
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        (err as { code?: string }).code === "P2002"
+      ) {
+        throw new ConflictError("Email already in use");
+      }
+      throw err;
+    }
   }
 
   async login(data: { email: string; password: string }) {
@@ -64,6 +76,10 @@ export class AuthService implements AuthServiceContract {
   async refreshToken(refreshToken: string) {
     try {
       const decoded = verifyRefreshToken(refreshToken);
+
+      if (await this.tokenBlacklist.isBlacklisted(decoded.jti)) {
+        throw new UnauthorizedError("Invalid or expired refresh token");
+      }
 
       const user = await prisma.user.findUnique({
         where: { id: decoded.id },

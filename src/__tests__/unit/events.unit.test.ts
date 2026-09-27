@@ -44,6 +44,30 @@ describe("Events — GET /api/events", () => {
     expect(body.data).toHaveLength(1);
     expect(body.data[0]!.title).toBe("Test Event 2");
   });
+
+  it("should reject dateFrom after dateTo with 400", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?dateFrom=2026-07-01T00:00:00Z&dateTo=2026-06-01T00:00:00Z",
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("should reject non-ISO dateFrom with 400", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?dateFrom=not-a-date",
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("should accept a valid ISO date range", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?dateFrom=2026-06-01T00:00:00Z&dateTo=2026-07-01T00:00:00Z",
+    });
+    expect(response.statusCode).toBe(200);
+  });
 });
 
 describe("Events — GET /api/events/:id", () => {

@@ -9,9 +9,14 @@ const mockPrismaEvent = vi.hoisted(() => ({
   count: vi.fn(),
 }));
 
+const mockPrismaBooking = vi.hoisted(() => ({
+  count: vi.fn(),
+}));
+
 vi.mock("../../lib/prisma.js", () => ({
   prisma: {
     event: mockPrismaEvent,
+    booking: mockPrismaBooking,
   },
 }));
 
@@ -244,11 +249,42 @@ describe("EventsService", () => {
       expect(result).toBeNull();
       expect(mockPrismaEvent.update).not.toHaveBeenCalled();
     });
+
+    it("should reject capacity reduction below sold tickets with 409 and stable code", async () => {
+      const existing = makeEvent({ totalTickets: 100, availableTickets: 80 });
+      mockPrismaEvent.findUnique.mockResolvedValue(existing);
+
+      await expect(service.update("event-1", { totalTickets: 10 })).rejects.toMatchObject(
+        {
+          statusCode: 409,
+          code: "EVENT_CAPACITY_BELOW_SOLD",
+        },
+      );
+      expect(mockPrismaEvent.update).not.toHaveBeenCalled();
+    });
+
+    it("should allow capacity reduction that stays above sold tickets", async () => {
+      const existing = makeEvent({ totalTickets: 100, availableTickets: 80 });
+      mockPrismaEvent.findUnique.mockResolvedValue(existing);
+      mockPrismaEvent.update.mockResolvedValue({
+        ...existing,
+        totalTickets: 90,
+        availableTickets: 70,
+      });
+
+      await service.update("event-1", { totalTickets: 90 });
+      expect(mockPrismaEvent.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ totalTickets: 90, availableTickets: 70 }),
+        }),
+      );
+    });
   });
 
   describe("delete", () => {
     it("should delete event and invalidate cache", async () => {
       mockPrismaEvent.findUnique.mockResolvedValue(makeEvent());
+      mockPrismaBooking.count.mockResolvedValue(0);
       mockPrismaEvent.delete.mockResolvedValue(makeEvent());
 
       const result = await service.delete("event-1");
@@ -261,6 +297,28 @@ describe("EventsService", () => {
       const result = await service.delete("non-existent");
       expect(result).toBe(false);
       expect(mockPrismaEvent.delete).not.toHaveBeenCalled();
+    });
+
+    it("should return 409 with stable code when event has bookings (pre-check)", async () => {
+      mockPrismaEvent.findUnique.mockResolvedValue(makeEvent());
+      mockPrismaBooking.count.mockResolvedValue(3);
+
+      await expect(service.delete("event-1")).rejects.toMatchObject({
+        statusCode: 409,
+        code: "EVENT_HAS_BOOKINGS",
+      });
+      expect(mockPrismaEvent.delete).not.toHaveBeenCalled();
+    });
+
+    it("should map Prisma P2003 race on delete to 409 EVENT_HAS_BOOKINGS", async () => {
+      mockPrismaEvent.findUnique.mockResolvedValue(makeEvent());
+      mockPrismaBooking.count.mockResolvedValue(0);
+      mockPrismaEvent.delete.mockRejectedValue({ code: "P2003" });
+
+      await expect(service.delete("event-1")).rejects.toMatchObject({
+        statusCode: 409,
+        code: "EVENT_HAS_BOOKINGS",
+      });
     });
   });
 });

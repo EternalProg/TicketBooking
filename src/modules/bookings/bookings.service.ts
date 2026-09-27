@@ -1,17 +1,31 @@
 import { prisma } from "../../lib/prisma.js";
 import { invalidateEventCache } from "../../lib/redis.js";
+import { logger } from "../../lib/logger.js";
 import type { BookingsServiceContract } from "../../types/contracts.js";
 import { BookingStatus, type Prisma } from "../../generated/prisma/client.js";
 
+const CANCEL_CUTOFF_MS = 24 * 60 * 60 * 1000;
+
 export class BookingsService implements BookingsServiceContract {
   async create(userId: string, eventId: string, quantity: number) {
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const [event] = await tx.$queryRawUnsafe<
-        Array<{ id: string; availableTickets: number; price: string }>
-      >("SELECT id, availableTickets, price FROM Event WHERE id = ? FOR UPDATE", eventId);
+        Array<{ id: string; availableTickets: number; price: string; date: Date }>
+      >(
+        "SELECT id, availableTickets, price, date FROM Event WHERE id = ? FOR UPDATE",
+        eventId,
+      );
 
       if (!event) {
         throw new BookingError("Event not found", 404);
+      }
+
+      if (new Date(event.date).getTime() <= Date.now()) {
+        throw new BookingError(
+          "Неможливо забронювати квитки на подію, що вже розпочалася або відбулася",
+          409,
+          "BOOKING_EVENT_PAST",
+        );
       }
 
       if (event.availableTickets < quantity) {
@@ -47,20 +61,11 @@ export class BookingsService implements BookingsServiceContract {
           },
         });
 
-        const diff = quantity - existing.quantity;
-        if (diff > 0) {
-          await tx.event.update({
-            where: { id: eventId },
-            data: { availableTickets: { decrement: diff } },
-          });
-        } else if (diff < 0) {
-          await tx.event.update({
-            where: { id: eventId },
-            data: { availableTickets: { increment: Math.abs(diff) } },
-          });
-        }
+        await tx.event.update({
+          where: { id: eventId },
+          data: { availableTickets: { decrement: quantity } },
+        });
 
-        await invalidateEventCache(eventId);
         return serializeBooking(booking);
       }
 
@@ -83,9 +88,16 @@ export class BookingsService implements BookingsServiceContract {
         data: { availableTickets: { decrement: quantity } },
       });
 
-      await invalidateEventCache(eventId);
       return serializeBooking(booking);
     });
+
+    try {
+      await invalidateEventCache(eventId);
+    } catch (err) {
+      logger.warn({ err, eventId }, "Failed to invalidate event cache after booking");
+    }
+
+    return result;
   }
 
   async findByUser(userId: string, page: number, limit: number) {
@@ -134,11 +146,11 @@ export class BookingsService implements BookingsServiceContract {
   }
 
   async cancel(id: string, userId: string) {
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const booking = await tx.booking.findUnique({
         where: { id },
         include: {
-          event: { select: { id: true } },
+          event: { select: { id: true, date: true } },
         },
       });
 
@@ -154,6 +166,14 @@ export class BookingsService implements BookingsServiceContract {
         throw new BookingError("Booking is already cancelled", 400);
       }
 
+      if (new Date(booking.event.date).getTime() - Date.now() < CANCEL_CUTOFF_MS) {
+        throw new BookingError(
+          "Скасування бронювання можливе не пізніше ніж за 24 години до початку події",
+          409,
+          "BOOKING_CANCEL_WINDOW_CLOSED",
+        );
+      }
+
       await tx.booking.update({
         where: { id },
         data: { status: BookingStatus.CANCELLED },
@@ -164,10 +184,19 @@ export class BookingsService implements BookingsServiceContract {
         data: { availableTickets: { increment: booking.quantity } },
       });
 
-      await invalidateEventCache(booking.event.id);
-
-      return { id, status: "CANCELLED" as const };
+      return { id, status: "CANCELLED" as const, eventId: booking.event.id };
     });
+
+    try {
+      await invalidateEventCache(result.eventId);
+    } catch (err) {
+      logger.warn(
+        { err, eventId: result.eventId },
+        "Failed to invalidate event cache after cancel",
+      );
+    }
+
+    return { id: result.id, status: result.status };
   }
 
   async findAllAdmin(params: {
@@ -217,6 +246,7 @@ export class BookingError extends Error {
   constructor(
     message: string,
     public statusCode: number,
+    public code?: string,
   ) {
     super(message);
     this.name = "BookingError";
