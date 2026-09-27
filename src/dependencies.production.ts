@@ -10,6 +10,15 @@ import { EventsService } from "./modules/events/events.service.js";
 import { CategoriesService } from "./modules/categories/categories.service.js";
 import { BookingsService } from "./modules/bookings/bookings.service.js";
 import { AdminService } from "./modules/admin/admin.service.js";
+import { PrismaUserRepository } from "./repositories/user.repository.js";
+import { PrismaEventRepository } from "./repositories/event.repository.js";
+import { PrismaBookingRepository } from "./repositories/booking.repository.js";
+import { PrismaCategoryRepository } from "./repositories/category.repository.js";
+import { PrismaReportRepository } from "./repositories/report.repository.js";
+import {
+  BookingObserver,
+  createEventCacheSubscriber,
+} from "./observers/booking.observer.js";
 import { blacklistToken, isTokenBlacklisted } from "./lib/redis.js";
 
 class RedisTokenBlacklist implements TokenBlacklist {
@@ -56,12 +65,21 @@ class ProductionHealthService implements HealthServiceContract {
 export function createProductionDependencies(): AppDependencies {
   const tokenBlacklist = new RedisTokenBlacklist();
 
+  const observer = new BookingObserver();
+  observer.subscribe(createEventCacheSubscriber());
+
+  const userRepository = new PrismaUserRepository();
+  const eventRepository = new PrismaEventRepository();
+  const bookingRepository = new PrismaBookingRepository();
+  const categoryRepository = new PrismaCategoryRepository();
+  const reportRepository = new PrismaReportRepository();
+
   return {
-    authService: new AuthService(tokenBlacklist),
-    eventsService: new EventsService(),
-    categoriesService: new CategoriesService(),
-    bookingsService: new BookingsService(),
-    adminService: new AdminService(),
+    authService: new AuthService(userRepository, tokenBlacklist),
+    eventsService: new EventsService(eventRepository, categoryRepository, observer),
+    categoriesService: new CategoriesService(categoryRepository, observer),
+    bookingsService: new BookingsService(bookingRepository, observer),
+    adminService: new AdminService(reportRepository),
     tokenBlacklist,
     healthService: new ProductionHealthService(),
   };

@@ -1,19 +1,10 @@
-import { prisma } from "../../lib/prisma.js";
 import type { EventsServiceContract } from "../../types/contracts.js";
 import type { EventStatus } from "../../types/responses.js";
-import {
-  cacheEventList,
-  getCachedEventList,
-  cacheEvent,
-  getCachedEvent,
-  invalidateEventCache,
-} from "../../lib/redis.js";
-import type { Prisma } from "../../generated/prisma/client.js";
-
-const EVENT_INCLUDE = {
-  createdBy: { select: { id: true, name: true } },
-  category: { select: { id: true, name: true, slug: true } },
-} as const;
+import type { EventRepository } from "../../repositories/event.repository.js";
+import type { CategoryRepository } from "../../repositories/category.repository.js";
+import type { EventNotifier } from "../../observers/booking.observer.js";
+import { BookingObserver } from "../../observers/booking.observer.js";
+import { EventError } from "../../domain/errors.js";
 
 // Allowed lifecycle moves. Same-status writes are no-ops (handled by callers).
 const ALLOWED_TRANSITIONS: Readonly<Record<EventStatus, readonly EventStatus[]>> = {
@@ -23,6 +14,12 @@ const ALLOWED_TRANSITIONS: Readonly<Record<EventStatus, readonly EventStatus[]>>
 };
 
 export class EventsService implements EventsServiceContract {
+  constructor(
+    private events: EventRepository,
+    private categories: CategoryRepository,
+    private observer: EventNotifier = new BookingObserver(),
+  ) {}
+
   async list(params: {
     page: number;
     limit: number;
@@ -35,88 +32,16 @@ export class EventsService implements EventsServiceContract {
   }) {
     const isAdmin = params.isAdmin === true;
 
-    const where: Prisma.EventWhereInput = {};
-
-    if (!isAdmin) {
-      // Public listing: only future published events, always.
-      where.status = "PUBLISHED";
-    } else if (params.status) {
-      where.status = params.status;
-    }
-
+    let categoryId: string | undefined;
     if (params.category) {
-      where.categoryId = await resolveCategoryFilter(params.category, isAdmin);
+      categoryId = await this.resolveCategoryFilter(params.category, isAdmin);
     }
 
-    if (params.search) {
-      where.OR = [
-        { title: { contains: params.search } },
-        { description: { contains: params.search } },
-      ];
-    }
-
-    {
-      // Public listing stays future-only even when a range is requested
-      // (past bounds simply yield an empty slice via the ANDed conditions).
-      const dateFilter: Prisma.DateTimeFilter = {};
-      if (!isAdmin) dateFilter.gt = new Date();
-      if (params.dateFrom) dateFilter.gte = new Date(params.dateFrom);
-      if (params.dateTo) dateFilter.lte = new Date(params.dateTo);
-      if (Object.keys(dateFilter).length > 0) where.date = dateFilter;
-    }
-
-    const cacheKey = { ...params, isAdmin } as unknown as Record<string, unknown>;
-    const cached = await getCachedEventList<{
-      data: ReturnType<typeof serializeEvent>[];
-      pagination: { page: number; limit: number; total: number; totalPages: number };
-    }>(cacheKey);
-    if (cached) return cached;
-
-    const skip = (params.page - 1) * params.limit;
-
-    const [data, total] = await Promise.all([
-      prisma.event.findMany({
-        where,
-        skip,
-        take: params.limit,
-        orderBy: { date: "asc" },
-        include: EVENT_INCLUDE,
-      }),
-      prisma.event.count({ where }),
-    ]);
-
-    const result = {
-      data: data.map(serializeEvent),
-      pagination: {
-        page: params.page,
-        limit: params.limit,
-        total,
-        totalPages: Math.ceil(total / params.limit),
-      },
-    };
-
-    await cacheEventList(cacheKey, result);
-    return result;
+    return this.events.list({ ...params, categoryId, isAdmin });
   }
 
   async getById(id: string, isAdmin = false) {
-    const cached = await getCachedEvent<ReturnType<typeof serializeEvent>>(id);
-    if (cached) {
-      if (!isAdmin && cached.status !== "PUBLISHED") return null;
-      return cached;
-    }
-
-    const event = await prisma.event.findUnique({
-      where: { id },
-      include: EVENT_INCLUDE,
-    });
-
-    if (!event) return null;
-    if (!isAdmin && event.status !== "PUBLISHED") return null;
-
-    const result = serializeEvent(event);
-    await cacheEvent(id, result);
-    return result;
+    return this.events.getById(id, isAdmin);
   }
 
   async create(data: {
@@ -131,9 +56,7 @@ export class EventsService implements EventsServiceContract {
     status?: EventStatus;
     createdById: string;
   }) {
-    const category = await prisma.category.findUnique({
-      where: { id: data.categoryId },
-    });
+    const category = await this.categories.findById(data.categoryId);
     if (!category) {
       throw new EventError("Категорію не знайдено", 404, "CATEGORY_INVALID");
     }
@@ -154,25 +77,22 @@ export class EventsService implements EventsServiceContract {
       );
     }
 
-    const event = await prisma.event.create({
-      data: {
-        title: data.title,
-        description: data.description,
-        date: new Date(data.date),
-        location: data.location,
-        totalTickets: data.totalTickets,
-        availableTickets: data.totalTickets,
-        price: data.price,
-        imageUrl: data.imageUrl ?? null,
-        status,
-        categoryId: data.categoryId,
-        createdById: data.createdById,
-      },
-      include: EVENT_INCLUDE,
+    const event = await this.events.create({
+      title: data.title,
+      description: data.description,
+      date: new Date(data.date),
+      location: data.location,
+      totalTickets: data.totalTickets,
+      availableTickets: data.totalTickets,
+      price: data.price,
+      imageUrl: data.imageUrl ?? null,
+      status,
+      categoryId: data.categoryId,
+      createdById: data.createdById,
     });
 
-    await invalidateEventCache();
-    return serializeEvent(event);
+    await this.observer.notify({ type: "event.mutated" });
+    return event;
   }
 
   async update(
@@ -189,15 +109,9 @@ export class EventsService implements EventsServiceContract {
       status?: EventStatus;
     },
   ) {
-    const existing = await prisma.event.findUnique({ where: { id } });
+    const existing = await this.events.findRawById(id);
     if (!existing) return null;
 
-    const updateData: Prisma.EventUpdateInput = {};
-
-    if (data.title !== undefined) updateData.title = data.title;
-    if (data.description !== undefined) updateData.description = data.description;
-    if (data.date !== undefined) updateData.date = new Date(data.date);
-    if (data.location !== undefined) updateData.location = data.location;
     if (data.totalTickets !== undefined) {
       const soldTickets = existing.totalTickets - existing.availableTickets;
       if (data.totalTickets < soldTickets) {
@@ -207,17 +121,10 @@ export class EventsService implements EventsServiceContract {
           "EVENT_CAPACITY_BELOW_SOLD",
         );
       }
-      const diff = data.totalTickets - existing.totalTickets;
-      updateData.totalTickets = data.totalTickets;
-      updateData.availableTickets = existing.availableTickets + diff;
     }
-    if (data.price !== undefined) updateData.price = data.price;
-    if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
 
     if (data.categoryId !== undefined) {
-      const category = await prisma.category.findUnique({
-        where: { id: data.categoryId },
-      });
+      const category = await this.categories.findById(data.categoryId);
       if (!category) {
         throw new EventError("Категорію не знайдено", 404, "CATEGORY_INVALID");
       }
@@ -228,7 +135,6 @@ export class EventsService implements EventsServiceContract {
           "CATEGORY_INVALID",
         );
       }
-      updateData.category = { connect: { id: data.categoryId } };
     }
 
     if (data.status !== undefined && data.status !== existing.status) {
@@ -241,24 +147,38 @@ export class EventsService implements EventsServiceContract {
           "EVENT_PUBLISH_PAST",
         );
       }
-      updateData.status = data.status;
     }
 
-    const event = await prisma.event.update({
-      where: { id },
-      data: updateData,
-      include: EVENT_INCLUDE,
-    });
+    const event = await this.events.update(
+      id,
+      {
+        ...(data.title !== undefined ? { title: data.title } : {}),
+        ...(data.description !== undefined ? { description: data.description } : {}),
+        ...(data.date !== undefined ? { date: new Date(data.date) } : {}),
+        ...(data.location !== undefined ? { location: data.location } : {}),
+        ...(data.totalTickets !== undefined ? { totalTickets: data.totalTickets } : {}),
+        ...(data.price !== undefined ? { price: data.price } : {}),
+        ...(data.imageUrl !== undefined ? { imageUrl: data.imageUrl } : {}),
+        ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
+        ...(data.status !== undefined && data.status !== existing.status
+          ? { status: data.status }
+          : {}),
+      },
+      {
+        totalTickets: existing.totalTickets,
+        availableTickets: existing.availableTickets,
+      },
+    );
 
-    await invalidateEventCache(id);
-    return serializeEvent(event);
+    await this.observer.notify({ type: "event.mutated", eventId: id });
+    return event;
   }
 
   async delete(id: string) {
-    const existing = await prisma.event.findUnique({ where: { id } });
+    const existing = await this.events.findRawById(id);
     if (!existing) return false;
 
-    const bookingCount = await prisma.booking.count({ where: { eventId: id } });
+    const bookingCount = await this.events.countBookings(id);
     if (bookingCount > 0) {
       throw new EventError(
         "Неможливо видалити подію, оскільки на неї вже є бронювання",
@@ -267,9 +187,7 @@ export class EventsService implements EventsServiceContract {
       );
     }
 
-    try {
-      await prisma.event.delete({ where: { id } });
-    } catch (err) {
+    await this.events.delete(id).catch((err) => {
       if (
         typeof err === "object" &&
         err !== null &&
@@ -283,20 +201,23 @@ export class EventsService implements EventsServiceContract {
         );
       }
       throw err;
-    }
-    await invalidateEventCache(id);
+    });
+    await this.observer.notify({ type: "event.mutated", eventId: id });
     return true;
   }
-}
 
-export class EventError extends Error {
-  constructor(
-    message: string,
-    public statusCode: number,
-    public code?: string,
-  ) {
-    super(message);
-    this.name = "EventError";
+  // Anonymous filter accepts a category slug or ID. Unknown categories always
+  // fail; inactive ones fail for non-admins (admins may inspect everything).
+  private async resolveCategoryFilter(raw: string, isAdmin: boolean): Promise<string> {
+    const category = await this.categories.findByIdOrSlug(raw);
+    if (!category || (!isAdmin && !category.isActive)) {
+      throw new EventError(
+        "Категорію не знайдено або вона неактивна",
+        400,
+        "CATEGORY_INVALID",
+      );
+    }
+    return category.id;
   }
 }
 
@@ -309,57 +230,4 @@ function assertTransitionAllowed(from: EventStatus, to: EventStatus): void {
       "EVENT_STATUS_TRANSITION_INVALID",
     );
   }
-}
-
-// Anonymous filter accepts a category slug or ID. Unknown categories always
-// fail; inactive ones fail for non-admins (admins may inspect everything).
-async function resolveCategoryFilter(raw: string, isAdmin: boolean): Promise<string> {
-  const category = await prisma.category.findFirst({
-    where: { OR: [{ id: raw }, { slug: raw }] },
-    select: { id: true, isActive: true },
-  });
-  if (!category || (!isAdmin && !category.isActive)) {
-    throw new EventError(
-      "Категорію не знайдено або вона неактивна",
-      400,
-      "CATEGORY_INVALID",
-    );
-  }
-  return category.id;
-}
-
-function serializeEvent(event: {
-  id: string;
-  title: string;
-  description: string;
-  date: Date;
-  location: string;
-  totalTickets: number;
-  availableTickets: number;
-  price: number | { toString(): string };
-  imageUrl: string | null;
-  status: EventStatus;
-  category: { id: string; name: string; slug: string };
-  createdBy: { id: string; name: string };
-  createdAt: Date;
-}) {
-  return {
-    id: event.id,
-    title: event.title,
-    description: event.description,
-    date: event.date.toISOString(),
-    location: event.location,
-    totalTickets: event.totalTickets,
-    availableTickets: event.availableTickets,
-    price: Number(event.price),
-    imageUrl: event.imageUrl,
-    status: event.status,
-    category: {
-      id: event.category.id,
-      name: event.category.name,
-      slug: event.category.slug,
-    },
-    createdBy: event.createdBy,
-    createdAt: event.createdAt.toISOString(),
-  };
 }

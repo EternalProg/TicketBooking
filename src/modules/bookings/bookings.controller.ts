@@ -1,6 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import type { BookingsServiceContract } from "../../types/contracts.js";
-import type { BookingError } from "./bookings.service.js";
+import { sendDomainError } from "../../lib/http-errors.js";
 import type { z } from "zod";
 import type {
   createBookingBodySchema,
@@ -20,16 +20,7 @@ export class BookingsController {
       const booking = await this.service.create(userId, eventId, quantity);
       return reply.status(201).send(booking);
     } catch (err) {
-      if (err instanceof Error && "statusCode" in err) {
-        const be = err as BookingError;
-        return reply.status(be.statusCode).send({
-          statusCode: be.statusCode,
-          error: getErrorLabel(be.statusCode),
-          message: be.message,
-          ...(be.code ? { code: be.code } : {}),
-        });
-      }
-      throw err;
+      return sendDomainError(reply, err);
     }
   };
 
@@ -64,16 +55,7 @@ export class BookingsController {
       const result = await this.service.cancel(id, userId);
       return reply.status(200).send(result);
     } catch (err) {
-      if (err instanceof Error && "statusCode" in err) {
-        const be = err as BookingError;
-        return reply.status(be.statusCode).send({
-          statusCode: be.statusCode,
-          error: getErrorLabel(be.statusCode),
-          message: be.message,
-          ...(be.code ? { code: be.code } : {}),
-        });
-      }
-      throw err;
+      return sendDomainError(reply, err);
     }
   };
 
@@ -82,19 +64,4 @@ export class BookingsController {
     const result = await this.service.findAllAdmin(query);
     return reply.status(200).send(result);
   };
-}
-
-function getErrorLabel(statusCode: number): string {
-  switch (statusCode) {
-    case 400:
-      return "Bad Request";
-    case 403:
-      return "Forbidden";
-    case 404:
-      return "Not Found";
-    case 409:
-      return "Conflict";
-    default:
-      return "Error";
-  }
 }

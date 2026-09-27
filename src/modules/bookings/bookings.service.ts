@@ -1,14 +1,23 @@
-import { prisma } from "../../lib/prisma.js";
-import { invalidateEventCache } from "../../lib/redis.js";
-import { logger } from "../../lib/logger.js";
 import type { BookingsServiceContract } from "../../types/contracts.js";
-import { BookingStatus, type Prisma } from "../../generated/prisma/client.js";
+import type {
+  AdminBookingWithRelations,
+  BookingRepository,
+  BookingWithEvent,
+} from "../../repositories/booking.repository.js";
+import type { EventNotifier } from "../../observers/booking.observer.js";
+import { BookingObserver } from "../../observers/booking.observer.js";
+import { BookingError } from "../../domain/errors.js";
 
 const CANCEL_CUTOFF_MS = 24 * 60 * 60 * 1000;
 
 export class BookingsService implements BookingsServiceContract {
+  constructor(
+    private bookings: BookingRepository,
+    private observer: EventNotifier = new BookingObserver(),
+  ) {}
+
   async create(userId: string, eventId: string, quantity: number) {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await this.bookings.transaction(async (tx) => {
       const [event] = await tx.$queryRawUnsafe<
         Array<{
           id: string;
@@ -57,15 +66,15 @@ export class BookingsService implements BookingsServiceContract {
         where: { userId_eventId: { userId, eventId } },
       });
 
-      if (existing && existing.status === BookingStatus.CONFIRMED) {
+      if (existing && existing.status === "CONFIRMED") {
         throw new BookingError("You already have a booking for this event", 409);
       }
 
-      if (existing && existing.status === BookingStatus.CANCELLED) {
+      if (existing && existing.status === "CANCELLED") {
         const booking = await tx.booking.update({
           where: { id: existing.id },
           data: {
-            status: BookingStatus.CONFIRMED,
+            status: "CONFIRMED",
             quantity,
             totalPrice: Number(event.price) * quantity,
           },
@@ -112,11 +121,7 @@ export class BookingsService implements BookingsServiceContract {
       return serializeBooking(booking);
     });
 
-    try {
-      await invalidateEventCache(eventId);
-    } catch (err) {
-      logger.warn({ err, eventId }, "Failed to invalidate event cache after booking");
-    }
+    await this.observer.notify({ type: "booking.created", eventId });
 
     return result;
   }
@@ -125,18 +130,8 @@ export class BookingsService implements BookingsServiceContract {
     const skip = (page - 1) * limit;
 
     const [data, total] = await Promise.all([
-      prisma.booking.findMany({
-        where: { userId },
-        skip,
-        take: limit,
-        orderBy: { createdAt: "desc" },
-        include: {
-          event: {
-            select: { id: true, title: true, date: true, location: true, imageUrl: true },
-          },
-        },
-      }),
-      prisma.booking.count({ where: { userId } }),
+      this.bookings.findByUserPage(userId, skip, limit),
+      this.bookings.countByUser(userId),
     ]);
 
     return {
@@ -151,14 +146,7 @@ export class BookingsService implements BookingsServiceContract {
   }
 
   async findById(id: string, userId: string) {
-    const booking = await prisma.booking.findUnique({
-      where: { id },
-      include: {
-        event: {
-          select: { id: true, title: true, date: true, location: true, imageUrl: true },
-        },
-      },
-    });
+    const booking = await this.bookings.findByIdDetailed(id);
 
     if (!booking) return null;
     if (booking.userId !== userId) return null;
@@ -167,7 +155,7 @@ export class BookingsService implements BookingsServiceContract {
   }
 
   async cancel(id: string, userId: string) {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await this.bookings.transaction(async (tx) => {
       const booking = await tx.booking.findUnique({
         where: { id },
         include: {
@@ -183,7 +171,7 @@ export class BookingsService implements BookingsServiceContract {
         throw new BookingError("Not authorized to cancel this booking", 403);
       }
 
-      if (booking.status !== BookingStatus.CONFIRMED) {
+      if (booking.status !== "CONFIRMED") {
         throw new BookingError("Booking is already cancelled", 400);
       }
 
@@ -197,7 +185,7 @@ export class BookingsService implements BookingsServiceContract {
 
       await tx.booking.update({
         where: { id },
-        data: { status: BookingStatus.CANCELLED },
+        data: { status: "CANCELLED" },
       });
 
       await tx.event.update({
@@ -208,14 +196,7 @@ export class BookingsService implements BookingsServiceContract {
       return { id, status: "CANCELLED" as const, eventId: booking.event.id };
     });
 
-    try {
-      await invalidateEventCache(result.eventId);
-    } catch (err) {
-      logger.warn(
-        { err, eventId: result.eventId },
-        "Failed to invalidate event cache after cancel",
-      );
-    }
+    await this.observer.notify({ type: "booking.cancelled", eventId: result.eventId });
 
     return { id: result.id, status: result.status };
   }
@@ -227,28 +208,11 @@ export class BookingsService implements BookingsServiceContract {
     status?: string;
   }) {
     const skip = (params.page - 1) * params.limit;
-    const where: Prisma.BookingWhereInput = {};
-
-    if (params.eventId) where.eventId = params.eventId;
-    if (
-      params.status === BookingStatus.CONFIRMED ||
-      params.status === BookingStatus.CANCELLED
-    ) {
-      where.status = params.status;
-    }
+    const filter = { eventId: params.eventId, status: params.status };
 
     const [data, total] = await Promise.all([
-      prisma.booking.findMany({
-        where,
-        skip,
-        take: params.limit,
-        orderBy: { createdAt: "desc" },
-        include: {
-          user: { select: { id: true, name: true, email: true } },
-          event: { select: { id: true, title: true, date: true, location: true } },
-        },
-      }),
-      prisma.booking.count({ where }),
+      this.bookings.findAdminPage(filter, skip, params.limit),
+      this.bookings.countAdmin(filter),
     ]);
 
     return {
@@ -263,33 +227,7 @@ export class BookingsService implements BookingsServiceContract {
   }
 }
 
-export class BookingError extends Error {
-  constructor(
-    message: string,
-    public statusCode: number,
-    public code?: string,
-  ) {
-    super(message);
-    this.name = "BookingError";
-  }
-}
-
-function serializeBooking(booking: {
-  id: string;
-  eventId: string;
-  quantity: number;
-  totalPrice: number | { toString(): string };
-  status: string;
-  event: {
-    id: string;
-    title: string;
-    date: Date;
-    location: string;
-    imageUrl: string | null;
-  };
-  createdAt: Date;
-  updatedAt: Date;
-}) {
+function serializeBooking(booking: BookingWithEvent) {
   return {
     id: booking.id,
     eventId: booking.eventId,
@@ -308,18 +246,7 @@ function serializeBooking(booking: {
   };
 }
 
-function serializeAdminBooking(booking: {
-  id: string;
-  eventId: string;
-  userId: string;
-  quantity: number;
-  totalPrice: number | { toString(): string };
-  status: string;
-  user: { id: string; name: string; email: string };
-  event: { id: string; title: string; date: Date; location: string };
-  createdAt: Date;
-  updatedAt: Date;
-}) {
+function serializeAdminBooking(booking: AdminBookingWithRelations) {
   return {
     id: booking.id,
     eventId: booking.eventId,

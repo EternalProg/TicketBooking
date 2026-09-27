@@ -1,6 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import type { CategoriesServiceContract } from "../../types/contracts.js";
-import type { CategoryError } from "./categories.service.js";
+import { sendDomainError } from "../../lib/http-errors.js";
 import type { z } from "zod";
 import type {
   createCategoryBodySchema,
@@ -23,7 +23,7 @@ export class CategoriesController {
       const category = await this.service.create(body);
       return reply.status(201).send(category);
     } catch (err) {
-      return mapCategoryError(reply, err);
+      return sendDomainError(reply, err);
     }
   };
 
@@ -41,7 +41,7 @@ export class CategoriesController {
       }
       return reply.status(200).send(category);
     } catch (err) {
-      return mapCategoryError(reply, err);
+      return sendDomainError(reply, err);
     }
   };
 
@@ -58,35 +58,7 @@ export class CategoriesController {
       }
       return reply.status(200).send({ message: "Category deleted" });
     } catch (err) {
-      return mapCategoryError(reply, err);
+      return sendDomainError(reply, err);
     }
   };
-}
-
-function mapCategoryError(reply: FastifyReply, err: unknown) {
-  if (err instanceof Error && "statusCode" in err) {
-    const ce = err as CategoryError;
-    return reply.status(ce.statusCode).send({
-      statusCode: ce.statusCode,
-      error: getErrorLabel(ce.statusCode),
-      message: ce.message,
-      ...(ce.code ? { code: ce.code } : {}),
-    });
-  }
-  throw err;
-}
-
-function getErrorLabel(statusCode: number): string {
-  switch (statusCode) {
-    case 400:
-      return "Bad Request";
-    case 403:
-      return "Forbidden";
-    case 404:
-      return "Not Found";
-    case 409:
-      return "Conflict";
-    default:
-      return "Error";
-  }
 }

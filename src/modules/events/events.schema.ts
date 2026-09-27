@@ -32,6 +32,10 @@ export const createEventResponseSchema = z.object({
   imageUrl: z.string().nullable(),
   status: eventStatusSchema,
   category: eventCategorySchema,
+  createdBy: z.object({
+    id: z.string(),
+    name: z.string(),
+  }),
   createdAt: z.string(),
 });
 

@@ -1,34 +1,47 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-
-const mockPrisma = vi.hoisted(() => ({
-  user: { count: vi.fn() },
-  event: { count: vi.fn() },
-  booking: { count: vi.fn(), aggregate: vi.fn() },
-}));
-
-vi.mock("../../lib/prisma.js", () => ({
-  prisma: mockPrisma,
-}));
-
 import { AdminService } from "../../modules/admin/admin.service.js";
+import type {
+  AdminStats,
+  ReportRepository,
+} from "../../repositories/report.repository.js";
+
+class FakeReportRepository implements ReportRepository {
+  getStatsCalls = 0;
+  statsResult: AdminStats = {
+    totalUsers: 0,
+    totalEvents: 0,
+    totalBookings: 0,
+    confirmedBookings: 0,
+    cancelledBookings: 0,
+    totalRevenue: 0,
+  };
+
+  async getStats(): Promise<AdminStats> {
+    this.getStatsCalls += 1;
+    return this.statsResult;
+  }
+}
 
 describe("AdminService", () => {
   let service: AdminService;
+  let reports: FakeReportRepository;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    service = new AdminService();
+    reports = new FakeReportRepository();
+    service = new AdminService(reports);
   });
 
   describe("getStats", () => {
     it("should return aggregated stats", async () => {
-      mockPrisma.user.count.mockResolvedValue(10);
-      mockPrisma.event.count.mockResolvedValue(5);
-      mockPrisma.booking.count
-        .mockResolvedValueOnce(20)
-        .mockResolvedValueOnce(15)
-        .mockResolvedValueOnce(5);
-      mockPrisma.booking.aggregate.mockResolvedValue({ _sum: { totalPrice: 500 } });
+      reports.statsResult = {
+        totalUsers: 10,
+        totalEvents: 5,
+        totalBookings: 20,
+        confirmedBookings: 15,
+        cancelledBookings: 5,
+        totalRevenue: 500,
+      };
 
       const result = await service.getStats();
 
@@ -40,16 +53,18 @@ describe("AdminService", () => {
         cancelledBookings: 5,
         totalRevenue: 500,
       });
+      expect(reports.getStatsCalls).toBe(1);
     });
 
     it("should handle zero counts and null revenue", async () => {
-      mockPrisma.user.count.mockResolvedValue(0);
-      mockPrisma.event.count.mockResolvedValue(0);
-      mockPrisma.booking.count
-        .mockResolvedValueOnce(0)
-        .mockResolvedValueOnce(0)
-        .mockResolvedValueOnce(0);
-      mockPrisma.booking.aggregate.mockResolvedValue({ _sum: { totalPrice: null } });
+      reports.statsResult = {
+        totalUsers: 0,
+        totalEvents: 0,
+        totalBookings: 0,
+        confirmedBookings: 0,
+        cancelledBookings: 0,
+        totalRevenue: 0,
+      };
 
       const result = await service.getStats();
 

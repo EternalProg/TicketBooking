@@ -24,10 +24,10 @@ import {
   generateRefreshToken,
   verifyRefreshToken,
 } from "../../lib/jwt.js";
-import { BookingError } from "../../modules/bookings/bookings.service.js";
-import { EventError } from "../../modules/events/events.service.js";
-import { CategoryError } from "../../modules/categories/categories.service.js";
-import { ConflictError, UnauthorizedError } from "../../modules/auth/auth.service.js";
+import { BookingError } from "../../domain/errors.js";
+import { EventError } from "../../domain/errors.js";
+import { CategoryError } from "../../domain/errors.js";
+import { ConflictError, UnauthorizedError } from "../../domain/errors.js";
 import { CATEGORY_SEED_DATA } from "../../modules/categories/category-data.js";
 import crypto from "node:crypto";
 
@@ -110,12 +110,14 @@ class TestStore {
   categories = new Map<string, TestCategory>();
   events = new Map<string, TestEvent>();
   bookings = new Map<string, TestBooking>();
+  interests: Array<{ userId: string; categoryId: string }> = [];
 
   reset(): void {
     this.users.clear();
     this.categories.clear();
     this.events.clear();
     this.bookings.clear();
+    this.interests = [];
 
     this.users.set("test-admin-id", {
       id: "test-admin-id",
@@ -253,6 +255,9 @@ class FakeAuthService implements AuthServiceContract {
   async refreshToken(refreshToken: string) {
     try {
       const decoded = verifyRefreshToken(refreshToken);
+      if (await this.tokenBlacklist.isBlacklisted(decoded.jti)) {
+        throw new UnauthorizedError("Invalid or expired refresh token");
+      }
       const user = this.store.users.get(decoded.id);
       if (!user) {
         throw new UnauthorizedError("User not found");
@@ -455,6 +460,14 @@ class FakeEventsService implements EventsServiceContract {
     }
 
     if (data.totalTickets !== undefined) {
+      const soldTickets = event.totalTickets - event.availableTickets;
+      if (data.totalTickets < soldTickets) {
+        throw new EventError(
+          "Нова кількість квитків не може бути меншою за кількість вже проданих квитків",
+          409,
+          "EVENT_CAPACITY_BELOW_SOLD",
+        );
+      }
       const diff = data.totalTickets - event.totalTickets;
       event.totalTickets = data.totalTickets;
       event.availableTickets += diff;
@@ -505,6 +518,22 @@ class FakeEventsService implements EventsServiceContract {
   }
 
   async delete(id: string) {
+    const event = this.store.events.get(id);
+    if (!event) {
+      return false;
+    }
+
+    const hasBookings = [...this.store.bookings.values()].some(
+      (booking) => booking.eventId === id,
+    );
+    if (hasBookings) {
+      throw new EventError(
+        "Неможливо видалити подію, оскільки на неї вже є бронювання",
+        409,
+        "EVENT_HAS_BOOKINGS",
+      );
+    }
+
     return this.store.events.delete(id);
   }
 }
@@ -576,7 +605,10 @@ class FakeCategoriesService implements CategoriesServiceContract {
     const referenced = [...this.store.events.values()].some(
       (event) => event.categoryId === id,
     );
-    if (referenced) {
+    const hasInterests = this.store.interests.some(
+      (interest) => interest.categoryId === id,
+    );
+    if (referenced || hasInterests) {
       throw new CategoryError(
         "Неможливо видалити категорію, оскільки вона використовується подіями або вподобаннями користувачів. Деактивуйте її замість видалення",
         409,
@@ -616,6 +648,14 @@ class FakeBookingsService implements BookingsServiceContract {
       );
     }
 
+    if (event.date.getTime() <= Date.now()) {
+      throw new BookingError(
+        "Неможливо забронювати квитки на подію, що вже розпочалася або відбулася",
+        409,
+        "BOOKING_EVENT_PAST",
+      );
+    }
+
     if (event.availableTickets < quantity) {
       throw new BookingError(`Only ${event.availableTickets} tickets available`, 409);
     }
@@ -629,16 +669,11 @@ class FakeBookingsService implements BookingsServiceContract {
     }
 
     if (existing?.status === "CANCELLED") {
-      const diff = quantity - existing.quantity;
-      if (event.availableTickets < diff) {
-        throw new BookingError(`Only ${event.availableTickets} tickets available`, 409);
-      }
-
       existing.status = "CONFIRMED";
       existing.quantity = quantity;
       existing.totalPrice = event.price * quantity;
       existing.updatedAt = new Date();
-      event.availableTickets -= diff;
+      event.availableTickets -= quantity;
       return serializeBooking(existing, event);
     }
 
@@ -703,9 +738,18 @@ class FakeBookingsService implements BookingsServiceContract {
       throw new BookingError("Booking is already cancelled", 400);
     }
 
+    const event = this.store.events.get(booking.eventId)!;
+    if (event.date.getTime() - Date.now() < 24 * 60 * 60 * 1000) {
+      throw new BookingError(
+        "Скасування бронювання можливе не пізніше ніж за 24 години до початку події",
+        409,
+        "BOOKING_CANCEL_WINDOW_CLOSED",
+      );
+    }
+
     booking.status = "CANCELLED";
     booking.updatedAt = new Date();
-    this.store.events.get(booking.eventId)!.availableTickets += booking.quantity;
+    event.availableTickets += booking.quantity;
 
     return { id, status: "CANCELLED" as const };
   }

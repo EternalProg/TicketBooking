@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { prisma } from "../../lib/prisma.js";
 import type { AuthServiceContract, TokenBlacklist } from "../../types/contracts.js";
+import type { UserRepository } from "../../repositories/user.repository.js";
+import { ConflictError, UnauthorizedError } from "../../domain/errors.js";
 import {
   generateAccessToken,
   generateRefreshToken,
@@ -9,12 +10,13 @@ import {
 } from "../../lib/jwt.js";
 
 export class AuthService implements AuthServiceContract {
-  constructor(private tokenBlacklist: TokenBlacklist) {}
+  constructor(
+    private users: UserRepository,
+    private tokenBlacklist: TokenBlacklist,
+  ) {}
 
   async register(data: { email: string; password: string; name: string }) {
-    const existing = await prisma.user.findUnique({
-      where: { email: data.email },
-    });
+    const existing = await this.users.findByEmail(data.email);
     if (existing) {
       throw new ConflictError("Email already in use");
     }
@@ -22,13 +24,10 @@ export class AuthService implements AuthServiceContract {
     const hashedPassword = await bcrypt.hash(data.password, 12);
 
     try {
-      const user = await prisma.user.create({
-        data: {
-          email: data.email,
-          password: hashedPassword,
-          name: data.name,
-        },
-        select: { id: true, email: true, name: true, role: true },
+      const user = await this.users.create({
+        email: data.email,
+        password: hashedPassword,
+        name: data.name,
       });
 
       return user;
@@ -46,9 +45,7 @@ export class AuthService implements AuthServiceContract {
   }
 
   async login(data: { email: string; password: string }) {
-    const user = await prisma.user.findUnique({
-      where: { email: data.email },
-    });
+    const user = await this.users.findByEmail(data.email);
     if (!user) {
       throw new UnauthorizedError("Invalid email or password");
     }
@@ -81,10 +78,7 @@ export class AuthService implements AuthServiceContract {
         throw new UnauthorizedError("Invalid or expired refresh token");
       }
 
-      const user = await prisma.user.findUnique({
-        where: { id: decoded.id },
-        select: { id: true, role: true },
-      });
+      const user = await this.users.findRoleById(decoded.id);
       if (!user) {
         throw new UnauthorizedError("User not found");
       }
@@ -108,27 +102,10 @@ export class AuthService implements AuthServiceContract {
   }
 
   async getMe(userId: string) {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, email: true, name: true, role: true, createdAt: true },
-    });
+    const user = await this.users.findProfileById(userId);
     if (!user) {
       throw new UnauthorizedError("User not found");
     }
     return { ...user, createdAt: user.createdAt.toISOString() };
-  }
-}
-
-export class UnauthorizedError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "UnauthorizedError";
-  }
-}
-
-export class ConflictError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ConflictError";
   }
 }

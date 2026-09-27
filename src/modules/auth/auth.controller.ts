@@ -1,6 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import type { AuthServiceContract } from "../../types/contracts.js";
-import { UnauthorizedError, ConflictError } from "./auth.service.js";
+import { sendDomainError } from "../../lib/http-errors.js";
 import type { z } from "zod";
 import type {
   registerBodySchema,
@@ -17,14 +17,7 @@ export class AuthController {
       const user = await this.service.register(body);
       return reply.status(201).send(user);
     } catch (err) {
-      if (err instanceof ConflictError) {
-        return reply.status(409).send({
-          statusCode: 409,
-          error: "Conflict",
-          message: err.message,
-        });
-      }
-      throw err;
+      return sendDomainError(reply, err);
     }
   };
 
@@ -34,14 +27,7 @@ export class AuthController {
       const result = await this.service.login(body);
       return reply.status(200).send(result);
     } catch (err) {
-      if (err instanceof UnauthorizedError) {
-        return reply.status(401).send({
-          statusCode: 401,
-          error: "Unauthorized",
-          message: err.message,
-        });
-      }
-      throw err;
+      return sendDomainError(reply, err);
     }
   };
 
@@ -51,14 +37,7 @@ export class AuthController {
       const result = await this.service.refreshToken(body.refreshToken);
       return reply.status(200).send(result);
     } catch (err) {
-      if (err instanceof UnauthorizedError) {
-        return reply.status(401).send({
-          statusCode: 401,
-          error: "Unauthorized",
-          message: err.message,
-        });
-      }
-      throw err;
+      return sendDomainError(reply, err);
     }
   };
 
@@ -74,9 +53,13 @@ export class AuthController {
   };
 
   me = async (request: FastifyRequest, reply: FastifyReply) => {
-    const user = request.user!;
-    const profile = await this.service.getMe(user.id);
-    return reply.status(200).send(profile);
+    try {
+      const user = request.user!;
+      const profile = await this.service.getMe(user.id);
+      return reply.status(200).send(profile);
+    } catch (err) {
+      return sendDomainError(reply, err);
+    }
   };
 }
 

@@ -1,6 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import type { EventsServiceContract } from "../../types/contracts.js";
-import type { EventError } from "./events.service.js";
+import { sendDomainError } from "../../lib/http-errors.js";
 import type { z } from "zod";
 import { eventListQuerySchema } from "./events.schema.js";
 import type {
@@ -21,7 +21,7 @@ export class EventsController {
       const result = await this.service.list({ ...query, isAdmin });
       return reply.status(200).send(result);
     } catch (err) {
-      return mapEventError(reply, err);
+      return sendDomainError(reply, err);
     }
   };
 
@@ -49,7 +49,7 @@ export class EventsController {
       });
       return reply.status(201).send(event);
     } catch (err) {
-      return mapEventError(reply, err);
+      return sendDomainError(reply, err);
     }
   };
 
@@ -67,7 +67,7 @@ export class EventsController {
       }
       return reply.status(200).send(event);
     } catch (err) {
-      return mapEventError(reply, err);
+      return sendDomainError(reply, err);
     }
   };
 
@@ -84,35 +84,7 @@ export class EventsController {
       }
       return reply.status(200).send({ message: "Event deleted" });
     } catch (err) {
-      return mapEventError(reply, err);
+      return sendDomainError(reply, err);
     }
   };
-}
-
-function mapEventError(reply: FastifyReply, err: unknown) {
-  if (err instanceof Error && "statusCode" in err) {
-    const ee = err as EventError;
-    return reply.status(ee.statusCode).send({
-      statusCode: ee.statusCode,
-      error: getErrorLabel(ee.statusCode),
-      message: ee.message,
-      ...(ee.code ? { code: ee.code } : {}),
-    });
-  }
-  throw err;
-}
-
-function getErrorLabel(statusCode: number): string {
-  switch (statusCode) {
-    case 400:
-      return "Bad Request";
-    case 403:
-      return "Forbidden";
-    case 404:
-      return "Not Found";
-    case 409:
-      return "Conflict";
-    default:
-      return "Error";
-  }
 }
