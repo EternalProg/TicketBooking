@@ -127,6 +127,58 @@ export interface BookingsServiceContract {
   }>;
 }
 
+export type ReportSort = "occupancy" | "revenue" | "bookings";
+
+export interface SummaryReport {
+  totalUsers: number;
+  totalEvents: number;
+  totalBookings: number;
+  confirmedBookings: number;
+  cancelledBookings: number;
+  ticketsSold: number;
+  totalRevenue: number;
+}
+
+export interface EventReportRow {
+  eventId: string;
+  title: string;
+  date: string;
+  category: { id: string; name: string; slug: string };
+  totalTickets: number;
+  bookings: number;
+  soldTickets: number;
+  revenue: number;
+  occupancy: number;
+}
+
+export interface EventReport {
+  data: EventReportRow[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}
+
+export interface CategoryReportRow {
+  categoryId: string;
+  name: string;
+  slug: string;
+  events: number;
+  bookings: number;
+  tickets: number;
+  revenue: number;
+}
+
+export interface MonthlyReportRow {
+  month: string;
+  bookings: number;
+  tickets: number;
+  revenue: number;
+}
+
+export interface DemandReport {
+  high: EventReportRow[];
+  low: EventReportRow[];
+  thresholds: { high: number; low: number };
+}
+
 export interface AdminServiceContract {
   getStats(): Promise<{
     totalUsers: number;
@@ -136,6 +188,15 @@ export interface AdminServiceContract {
     cancelledBookings: number;
     totalRevenue: number;
   }>;
+  getSummary(params: { dateFrom?: string; dateTo?: string }): Promise<SummaryReport>;
+  getEventReport(params: {
+    page: number;
+    limit: number;
+    sort: ReportSort;
+  }): Promise<EventReport>;
+  getCategoryReport(): Promise<CategoryReportRow[]>;
+  getMonthlyReport(params: { months: number }): Promise<MonthlyReportRow[]>;
+  getDemandReport(): Promise<DemandReport>;
 }
 
 export interface AppDependencies {

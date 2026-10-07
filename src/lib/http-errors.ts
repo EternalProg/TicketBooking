@@ -1,4 +1,5 @@
 import type { FastifyReply } from "fastify";
+import { ZodError } from "zod";
 import { AppError } from "../domain/errors.js";
 
 export function sendDomainError(reply: FastifyReply, err: unknown): unknown {
@@ -8,6 +9,16 @@ export function sendDomainError(reply: FastifyReply, err: unknown): unknown {
       code: err.code,
       error: getErrorLabel(err.statusCode),
       message: err.message,
+    });
+  }
+  if (err instanceof ZodError) {
+    // Map controller-level zod validation failures to the same stable-code
+    // error shape as service (AppError) failures.
+    return reply.status(400).send({
+      statusCode: 400,
+      code: "VALIDATION_ERROR",
+      error: getErrorLabel(400),
+      message: err.issues[0]?.message ?? "Request validation failed",
     });
   }
   throw err;

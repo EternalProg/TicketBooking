@@ -27,6 +27,13 @@ import {
 import { BookingError } from "../../domain/errors.js";
 import { EventError } from "../../domain/errors.js";
 import { CategoryError } from "../../domain/errors.js";
+import {
+  HIGH_OCCUPANCY_THRESHOLD,
+  LOW_OCCUPANCY_THRESHOLD,
+  bucketByMonth,
+  demandBand,
+  occupancy,
+} from "../../domain/reporting.js";
 import { ConflictError, UnauthorizedError } from "../../domain/errors.js";
 import { CATEGORY_SEED_DATA } from "../../modules/categories/category-data.js";
 import crypto from "node:crypto";
@@ -851,6 +858,155 @@ class FakeAdminService implements AdminServiceContract {
       totalRevenue: confirmed.reduce((sum, booking) => sum + booking.totalPrice, 0),
     };
   }
+
+  async getSummary(params: { dateFrom?: string; dateTo?: string }) {
+    const stats = await this.getStats();
+    const from = params.dateFrom ? new Date(params.dateFrom).getTime() : undefined;
+    const to = params.dateTo ? new Date(params.dateTo).getTime() : undefined;
+    const rows = [...this.store.bookings.values()].filter(
+      (booking) =>
+        booking.status === "CONFIRMED" &&
+        (from === undefined || booking.createdAt.getTime() >= from) &&
+        (to === undefined || booking.createdAt.getTime() <= to),
+    );
+
+    return {
+      totalUsers: stats.totalUsers,
+      totalEvents: stats.totalEvents,
+      totalBookings: stats.totalBookings,
+      confirmedBookings: stats.confirmedBookings,
+      cancelledBookings: stats.cancelledBookings,
+      ticketsSold: rows.reduce((sum, booking) => sum + booking.quantity, 0),
+      totalRevenue: rows.reduce((sum, booking) => sum + booking.totalPrice, 0),
+    };
+  }
+
+  async getEventReport(params: { page: number; limit: number; sort: string }) {
+    const rows = [...this.store.events.values()].map((event) =>
+      fakeEventReportRow(this.store, event),
+    );
+    const pick = (row: (typeof rows)[number]): number =>
+      params.sort === "revenue"
+        ? row.revenue
+        : params.sort === "bookings"
+          ? row.bookings
+          : row.occupancy;
+    rows.sort((left, right) => {
+      if (pick(right) !== pick(left)) return pick(right) - pick(left);
+      if (right.revenue !== left.revenue) return right.revenue - left.revenue;
+      return left.eventId.localeCompare(right.eventId);
+    });
+
+    const total = rows.length;
+    const skip = (params.page - 1) * params.limit;
+    return {
+      data: rows.slice(skip, skip + params.limit),
+      pagination: {
+        page: params.page,
+        limit: params.limit,
+        total,
+        totalPages: Math.ceil(total / params.limit),
+      },
+    };
+  }
+
+  async getCategoryReport() {
+    const rollup = new Map<
+      string,
+      {
+        categoryId: string;
+        name: string;
+        slug: string;
+        events: number;
+        bookings: number;
+        tickets: number;
+        revenue: number;
+      }
+    >();
+    for (const category of this.store.categories.values()) {
+      rollup.set(category.id, {
+        categoryId: category.id,
+        name: category.name,
+        slug: category.slug,
+        events: 0,
+        bookings: 0,
+        tickets: 0,
+        revenue: 0,
+      });
+    }
+    for (const event of this.store.events.values()) {
+      const sold = soldTicketsFor(this.store, event.id);
+      const revenue = [...this.store.bookings.values()]
+        .filter(
+          (booking) => booking.eventId === event.id && booking.status === "CONFIRMED",
+        )
+        .reduce((sum, booking) => sum + booking.totalPrice, 0);
+      const bookings = [...this.store.bookings.values()].filter(
+        (booking) => booking.eventId === event.id && booking.status === "CONFIRMED",
+      ).length;
+      let entry = rollup.get(event.categoryId);
+      if (!entry) {
+        entry = {
+          categoryId: event.categoryId,
+          name: event.category.name,
+          slug: event.category.slug,
+          events: 0,
+          bookings: 0,
+          tickets: 0,
+          revenue: 0,
+        };
+        rollup.set(event.categoryId, entry);
+      }
+      entry.events += 1;
+      entry.bookings += bookings;
+      entry.tickets += sold;
+      entry.revenue += revenue;
+    }
+    return [...rollup.values()].sort((left, right) => {
+      if (right.revenue !== left.revenue) return right.revenue - left.revenue;
+      return left.name.localeCompare(right.name);
+    });
+  }
+
+  async getMonthlyReport(params: { months: number }) {
+    const rows = [...this.store.bookings.values()].filter(
+      (booking) => booking.status === "CONFIRMED",
+    );
+    return bucketByMonth(rows, params.months);
+  }
+
+  async getDemandReport() {
+    const rows = [...this.store.events.values()].map((event) =>
+      fakeEventReportRow(this.store, event),
+    );
+    return {
+      high: rows
+        .filter((row) => demandBand(row.occupancy) === "HIGH")
+        .sort((left, right) => right.occupancy - left.occupancy),
+      low: rows
+        .filter((row) => demandBand(row.occupancy) === "LOW")
+        .sort((left, right) => left.occupancy - right.occupancy),
+      thresholds: { high: HIGH_OCCUPANCY_THRESHOLD, low: LOW_OCCUPANCY_THRESHOLD },
+    };
+  }
+}
+
+function fakeEventReportRow(store: TestStore, event: TestEvent) {
+  const sold = soldTicketsFor(store, event.id);
+  const confirmed = [...store.bookings.values()].filter(
+    (booking) => booking.eventId === event.id && booking.status === "CONFIRMED",
+  );
+  return {
+    eventId: event.id,
+    title: event.title,
+    date: event.date.toISOString(),
+    category: { ...event.category },
+    totalTickets: event.totalTickets,
+    bookings: confirmed.length,
+    soldTickets: sold,
+    revenue: confirmed.reduce((sum, booking) => sum + booking.totalPrice, 0),
+    occupancy: occupancy(sold, event.totalTickets),
+  };
 }
 
 function soldTicketsFor(store: TestStore, eventId: string): number {
