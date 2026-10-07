@@ -189,6 +189,8 @@ function makeResponse(overrides: Record<string, unknown> = {}): EventResponse {
     category: { id: "cat-music", name: "Музика", slug: "music" },
     createdBy: { id: "admin-1", name: "Admin" },
     createdAt: new Date("2026-01-01T00:00:00Z").toISOString(),
+    soldTickets: 0,
+    occupancy: 0,
     ...overrides,
   } as EventResponse;
 }
@@ -285,6 +287,58 @@ describe("EventsService", () => {
       });
       expect(result.pagination.total).toBe(0);
       expect(events.listCalls[0]).toMatchObject({ categoryId: "cat-1", isAdmin: true });
+    });
+
+    it("should pass price range through to the repository", async () => {
+      await service.list({ ...params, minPrice: 10, maxPrice: 100 });
+      expect(events.listCalls[0]).toMatchObject({ minPrice: 10, maxPrice: 100 });
+    });
+
+    it("should pass availability filter through", async () => {
+      await service.list({ ...params, availability: "available" });
+      expect(events.listCalls[0]).toMatchObject({ availability: "available" });
+
+      await service.list({ ...params, availability: "sold-out" });
+      expect(events.listCalls[1]).toMatchObject({ availability: "sold-out" });
+    });
+
+    it("should pass sort and order through", async () => {
+      await service.list({ ...params, sort: "price", order: "desc" });
+      expect(events.listCalls[0]).toMatchObject({ sort: "price", order: "desc" });
+
+      await service.list({ ...params, sort: "popularity", order: "desc" });
+      expect(events.listCalls[1]).toMatchObject({ sort: "popularity", order: "desc" });
+
+      await service.list({ ...params, sort: "availability", order: "asc" });
+      expect(events.listCalls[2]).toMatchObject({ sort: "availability", order: "asc" });
+    });
+
+    it("should pass a combined discovery query through", async () => {
+      await service.list({
+        page: 2,
+        limit: 5,
+        search: "concert",
+        dateFrom: "2028-01-01T00:00:00Z",
+        dateTo: "2028-12-31T00:00:00Z",
+        minPrice: 0,
+        maxPrice: 200,
+        availability: "available",
+        sort: "popularity",
+        order: "desc",
+      });
+      expect(events.listCalls[0]).toMatchObject({
+        page: 2,
+        limit: 5,
+        search: "concert",
+        dateFrom: "2028-01-01T00:00:00Z",
+        dateTo: "2028-12-31T00:00:00Z",
+        minPrice: 0,
+        maxPrice: 200,
+        availability: "available",
+        sort: "popularity",
+        order: "desc",
+        isAdmin: false,
+      });
     });
   });
 

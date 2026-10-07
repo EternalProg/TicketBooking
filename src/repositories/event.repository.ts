@@ -15,6 +15,10 @@ const EVENT_INCLUDE = {
   category: { select: { id: true, name: true, slug: true } },
 } as const;
 
+export type EventAvailabilityFilter = "available" | "sold-out";
+export type EventSortField = "date" | "price" | "popularity" | "availability";
+export type EventSortOrder = "asc" | "desc";
+
 export interface EventListFilter {
   page: number;
   limit: number;
@@ -23,6 +27,11 @@ export interface EventListFilter {
   dateFrom?: string;
   dateTo?: string;
   status?: EventStatus;
+  minPrice?: number;
+  maxPrice?: number;
+  availability?: EventAvailabilityFilter;
+  sort?: EventSortField;
+  order?: EventSortOrder;
   isAdmin?: boolean;
 }
 
@@ -103,6 +112,19 @@ export class PrismaEventRepository implements EventRepository {
       if (Object.keys(dateFilter).length > 0) where.date = dateFilter;
     }
 
+    if (filter.minPrice !== undefined || filter.maxPrice !== undefined) {
+      const priceFilter: Prisma.DecimalFilter = {};
+      if (filter.minPrice !== undefined) priceFilter.gte = filter.minPrice;
+      if (filter.maxPrice !== undefined) priceFilter.lte = filter.maxPrice;
+      where.price = priceFilter;
+    }
+
+    if (filter.availability === "available") {
+      where.availableTickets = { gt: 0 };
+    } else if (filter.availability === "sold-out") {
+      where.availableTickets = { equals: 0 };
+    }
+
     const cacheKey = { ...filter, isAdmin } as unknown as Record<string, unknown>;
     const cached = await getCachedEventList<{
       data: ReturnType<typeof serializeEvent>[];
@@ -117,14 +139,17 @@ export class PrismaEventRepository implements EventRepository {
         where,
         skip,
         take: filter.limit,
-        orderBy: { date: "asc" },
+        orderBy: buildEventOrderBy(filter.sort, filter.order),
         include: EVENT_INCLUDE,
       }),
       prisma.event.count({ where }),
     ]);
 
+    // One groupBy per page (not per row) for confirmed sold-ticket counts.
+    const soldByEventId = await fetchConfirmedSoldTickets(data.map((event) => event.id));
+
     const result = {
-      data: data.map(serializeEvent),
+      data: data.map((event) => serializeEvent(event, soldByEventId.get(event.id) ?? 0)),
       pagination: {
         page: filter.page,
         limit: filter.limit,
@@ -152,7 +177,8 @@ export class PrismaEventRepository implements EventRepository {
     if (!event) return null;
     if (!isAdmin && event.status !== "PUBLISHED") return null;
 
-    const result = serializeEvent(event);
+    const soldByEventId = await fetchConfirmedSoldTickets([event.id]);
+    const result = serializeEvent(event, soldByEventId.get(event.id) ?? 0);
     await cacheEvent(id, result);
     return result;
   }
@@ -179,7 +205,8 @@ export class PrismaEventRepository implements EventRepository {
       include: EVENT_INCLUDE,
     });
 
-    return serializeEvent(event);
+    // A freshly created event cannot have bookings yet.
+    return serializeEvent(event, 0);
   }
 
   async update(
@@ -215,7 +242,8 @@ export class PrismaEventRepository implements EventRepository {
       include: EVENT_INCLUDE,
     });
 
-    return serializeEvent(event);
+    const soldByEventId = await fetchConfirmedSoldTickets([event.id]);
+    return serializeEvent(event, soldByEventId.get(event.id) ?? 0);
   }
 
   async delete(id: string): Promise<void> {
@@ -227,21 +255,24 @@ export class PrismaEventRepository implements EventRepository {
   }
 }
 
-function serializeEvent(event: {
-  id: string;
-  title: string;
-  description: string;
-  date: Date;
-  location: string;
-  totalTickets: number;
-  availableTickets: number;
-  price: number | { toString(): string };
-  imageUrl: string | null;
-  status: EventStatus;
-  category: { id: string; name: string; slug: string };
-  createdBy: { id: string; name: string };
-  createdAt: Date;
-}) {
+function serializeEvent(
+  event: {
+    id: string;
+    title: string;
+    description: string;
+    date: Date;
+    location: string;
+    totalTickets: number;
+    availableTickets: number;
+    price: number | { toString(): string };
+    imageUrl: string | null;
+    status: EventStatus;
+    category: { id: string; name: string; slug: string };
+    createdBy: { id: string; name: string };
+    createdAt: Date;
+  },
+  soldTickets = 0,
+) {
   return {
     id: event.id,
     title: event.title,
@@ -260,5 +291,40 @@ function serializeEvent(event: {
     },
     createdBy: event.createdBy,
     createdAt: event.createdAt.toISOString(),
+    soldTickets,
+    occupancy: event.totalTickets > 0 ? soldTickets / event.totalTickets : 0,
   };
+}
+
+// Popularity is approximated by booking interest: relation-count ordering
+// over all bookings (confirmed and cancelled alike). Callers that need
+// exact confirmed counts use fetchConfirmedSoldTickets.
+function buildEventOrderBy(
+  sort: EventSortField | undefined,
+  order: EventSortOrder | undefined,
+): Prisma.EventOrderByWithRelationInput {
+  const direction = order === "desc" ? "desc" : "asc";
+  switch (sort) {
+    case "price":
+      return { price: direction };
+    case "popularity":
+      return { bookings: { _count: direction } };
+    case "availability":
+      return { availableTickets: direction };
+    case "date":
+    default:
+      return { date: direction };
+  }
+}
+
+async function fetchConfirmedSoldTickets(
+  eventIds: string[],
+): Promise<Map<string, number>> {
+  if (eventIds.length === 0) return new Map();
+  const rows = await prisma.booking.groupBy({
+    by: ["eventId"],
+    where: { eventId: { in: eventIds }, status: "CONFIRMED" },
+    _sum: { quantity: true },
+  });
+  return new Map(rows.map((row) => [row.eventId, row._sum.quantity ?? 0]));
 }

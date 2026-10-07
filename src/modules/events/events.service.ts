@@ -28,6 +28,11 @@ export class EventsService implements EventsServiceContract {
     dateFrom?: string;
     dateTo?: string;
     status?: EventStatus;
+    minPrice?: number;
+    maxPrice?: number;
+    availability?: "available" | "sold-out";
+    sort?: "date" | "price" | "popularity" | "availability";
+    order?: "asc" | "desc";
     isAdmin?: boolean;
   }) {
     const isAdmin = params.isAdmin === true;

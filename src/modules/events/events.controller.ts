@@ -14,7 +14,9 @@ export class EventsController {
 
   list = async (request: FastifyRequest, reply: FastifyReply) => {
     // Re-validate with zod: route-level JSON-Schema validation cannot
-    // enforce the dateFrom<=dateTo refinement, so parse here (ZodError → 400).
+    // enforce the dateFrom<=dateTo / minPrice<=maxPrice refinements, so parse
+    // here (ZodError → 400). New discovery params (price range, availability,
+    // sort, order) are covered by this same parse call.
     const query = eventListQuerySchema.parse(request.query);
     const isAdmin = request.user?.role === "ADMIN";
     try {

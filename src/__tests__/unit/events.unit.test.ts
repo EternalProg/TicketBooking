@@ -139,6 +139,144 @@ describe("Events — GET /api/events", () => {
     });
     expect(response.statusCode).toBe(200);
   });
+
+  it("should filter by price range", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?minPrice=30&maxPrice=100",
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.data.length).toBeGreaterThan(0);
+    for (const event of body.data) {
+      expect(event.price).toBeGreaterThanOrEqual(30);
+      expect(event.price).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it("should reject minPrice greater than maxPrice with 400", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?minPrice=100&maxPrice=10",
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("should reject negative price with 400", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?minPrice=-5",
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("should filter by availability=available", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?availability=available",
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    for (const event of body.data) {
+      expect(event.availableTickets).toBeGreaterThan(0);
+    }
+  });
+
+  it("should filter by availability=sold-out", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?availability=sold-out",
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    for (const event of body.data) {
+      expect(event.availableTickets).toBe(0);
+    }
+  });
+
+  it("should reject invalid availability value with 400", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?availability=maybe",
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("should sort by price ascending by default order", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?sort=price&order=asc&limit=100",
+    });
+    expect(response.statusCode).toBe(200);
+    const prices = response.json().data.map((event: { price: number }) => event.price);
+    const sorted = [...prices].sort((a, b) => a - b);
+    expect(prices).toEqual(sorted);
+  });
+
+  it("should sort by price descending", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?sort=price&order=desc&limit=100",
+    });
+    expect(response.statusCode).toBe(200);
+    const prices = response.json().data.map((event: { price: number }) => event.price);
+    const sorted = [...prices].sort((a, b) => b - a);
+    expect(prices).toEqual(sorted);
+  });
+
+  it("should sort by availability descending", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?sort=availability&order=desc&limit=100",
+    });
+    expect(response.statusCode).toBe(200);
+    const availability = response
+      .json()
+      .data.map((event: { availableTickets: number }) => event.availableTickets);
+    const sorted = [...availability].sort((a, b) => b - a);
+    expect(availability).toEqual(sorted);
+  });
+
+  it("should reject invalid sort value with 400", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?sort=bogus",
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("should reject invalid order value with 400", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?order=sideways",
+    });
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("should include soldTickets and occupancy in event items", async () => {
+    const response = await app.inject({ method: "GET", url: "/api/events" });
+    expect(response.statusCode).toBe(200);
+    for (const event of response.json().data) {
+      expect(event).toHaveProperty("soldTickets");
+      expect(event).toHaveProperty("occupancy");
+      expect(typeof event.soldTickets).toBe("number");
+      expect(typeof event.occupancy).toBe("number");
+    }
+  });
+
+  it("should combine search, price, availability, and sort", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?search=Event&minPrice=0&maxPrice=1000&availability=available&sort=date&order=asc",
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.data.length).toBeGreaterThan(0);
+    for (const event of body.data) {
+      expect(event.title).toContain("Event");
+      expect(event.availableTickets).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe("Events — GET /api/events/:id", () => {

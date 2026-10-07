@@ -68,6 +68,8 @@ export const eventResponseSchema = z.object({
     name: z.string(),
   }),
   createdAt: z.string(),
+  soldTickets: z.number(),
+  occupancy: z.number(),
 });
 
 export const eventListQuerySchema = z
@@ -79,6 +81,11 @@ export const eventListQuerySchema = z
     dateFrom: z.string().datetime({ offset: true }).optional(),
     dateTo: z.string().datetime({ offset: true }).optional(),
     status: eventStatusSchema.optional(),
+    minPrice: z.coerce.number().min(0, "minPrice cannot be negative").optional(),
+    maxPrice: z.coerce.number().min(0, "maxPrice cannot be negative").optional(),
+    availability: z.enum(["available", "sold-out"]).optional(),
+    sort: z.enum(["date", "price", "popularity", "availability"]).optional(),
+    order: z.enum(["asc", "desc"]).default("asc"),
   })
   .refine(
     (data) => {
@@ -90,6 +97,18 @@ export const eventListQuerySchema = z
     {
       message: "dateFrom must be less than or equal to dateTo",
       path: ["dateFrom"],
+    },
+  )
+  .refine(
+    (data) => {
+      if (data.minPrice !== undefined && data.maxPrice !== undefined) {
+        return data.minPrice <= data.maxPrice;
+      }
+      return true;
+    },
+    {
+      message: "minPrice must be less than or equal to maxPrice",
+      path: ["minPrice"],
     },
   );
 

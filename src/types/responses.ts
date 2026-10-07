@@ -37,6 +37,8 @@ export interface EventResponse {
   category: EventCategory;
   createdBy: { id: string; name: string };
   createdAt: string;
+  soldTickets: number;
+  occupancy: number;
 }
 
 export interface BookingResponse {

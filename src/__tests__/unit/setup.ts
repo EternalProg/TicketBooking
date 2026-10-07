@@ -310,12 +310,15 @@ class FakeEventsService implements EventsServiceContract {
     dateFrom?: string;
     dateTo?: string;
     status?: EventStatus;
+    minPrice?: number;
+    maxPrice?: number;
+    availability?: "available" | "sold-out";
+    sort?: "date" | "price" | "popularity" | "availability";
+    order?: "asc" | "desc";
     isAdmin?: boolean;
   }) {
     const isAdmin = params.isAdmin === true;
-    let events = [...this.store.events.values()].sort(
-      (left, right) => left.date.getTime() - right.date.getTime(),
-    );
+    let events = [...this.store.events.values()];
 
     if (!isAdmin) {
       const now = Date.now();
@@ -360,9 +363,49 @@ class FakeEventsService implements EventsServiceContract {
       events = events.filter((event) => event.date <= to);
     }
 
+    if (params.minPrice !== undefined) {
+      events = events.filter((event) => event.price >= (params.minPrice as number));
+    }
+
+    if (params.maxPrice !== undefined) {
+      events = events.filter((event) => event.price <= (params.maxPrice as number));
+    }
+
+    if (params.availability === "available") {
+      events = events.filter((event) => event.availableTickets > 0);
+    } else if (params.availability === "sold-out") {
+      events = events.filter((event) => event.availableTickets === 0);
+    }
+
+    const direction = params.order === "desc" ? -1 : 1;
+    const soldCount = (eventId: string) => soldTicketsFor(this.store, eventId);
+    switch (params.sort) {
+      case "price":
+        events.sort((left, right) => (left.price - right.price) * direction);
+        break;
+      case "popularity":
+        events.sort(
+          (left, right) => (soldCount(left.id) - soldCount(right.id)) * direction,
+        );
+        break;
+      case "availability":
+        events.sort(
+          (left, right) => (left.availableTickets - right.availableTickets) * direction,
+        );
+        break;
+      case "date":
+      default:
+        events.sort(
+          (left, right) => (left.date.getTime() - right.date.getTime()) * direction,
+        );
+        break;
+    }
+
     const total = events.length;
     const skip = (params.page - 1) * params.limit;
-    const data = events.slice(skip, skip + params.limit).map(serializeEvent);
+    const data = events
+      .slice(skip, skip + params.limit)
+      .map((event) => serializeEvent(event, soldCount(event.id)));
 
     return {
       data,
@@ -379,7 +422,7 @@ class FakeEventsService implements EventsServiceContract {
     const event = this.store.events.get(id);
     if (!event) return null;
     if (!isAdmin && event.status !== "PUBLISHED") return null;
-    return serializeEvent(event);
+    return serializeEvent(event, soldTicketsFor(this.store, id));
   }
 
   async create(data: {
@@ -810,7 +853,17 @@ class FakeAdminService implements AdminServiceContract {
   }
 }
 
-function serializeEvent(event: TestEvent): EventResponse {
+function soldTicketsFor(store: TestStore, eventId: string): number {
+  let sold = 0;
+  for (const booking of store.bookings.values()) {
+    if (booking.eventId === eventId && booking.status === "CONFIRMED") {
+      sold += booking.quantity;
+    }
+  }
+  return sold;
+}
+
+function serializeEvent(event: TestEvent, soldTickets = 0): EventResponse {
   return {
     id: event.id,
     title: event.title,
@@ -825,6 +878,8 @@ function serializeEvent(event: TestEvent): EventResponse {
     category: { ...event.category },
     createdBy: event.createdBy,
     createdAt: event.createdAt.toISOString(),
+    soldTickets,
+    occupancy: event.totalTickets > 0 ? soldTickets / event.totalTickets : 0,
   };
 }
 

@@ -54,6 +54,11 @@ export interface EventsServiceContract {
     dateFrom?: string;
     dateTo?: string;
     status?: EventStatus;
+    minPrice?: number;
+    maxPrice?: number;
+    availability?: "available" | "sold-out";
+    sort?: "date" | "price" | "popularity" | "availability";
+    order?: "asc" | "desc";
     isAdmin?: boolean;
   }): Promise<{
     data: EventResponse[];
