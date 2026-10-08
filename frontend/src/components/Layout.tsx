@@ -55,6 +55,13 @@ export function Layout({ children }: { children: ReactNode }) {
             <NavLink to="/" className={navClass} onClick={() => setMenuOpen(false)}>
               Головна
             </NavLink>
+            <NavLink
+              to="/events"
+              className={navClass}
+              onClick={() => setMenuOpen(false)}
+            >
+              Події
+            </NavLink>
             {isLoading ? null : user ? (
               <>
                 <NavLink

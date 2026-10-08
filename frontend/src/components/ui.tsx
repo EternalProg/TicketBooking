@@ -1,4 +1,9 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+} from "react";
 import { Link } from "react-router-dom";
 
 type ButtonVariant = "primary" | "ghost" | "danger";
@@ -151,5 +156,113 @@ export function GoldLink({ to, children }: { to: string; children: ReactNode }) 
     <Link to={to} className="text-gold-400 underline-offset-4 hover:underline">
       {children}
     </Link>
+  );
+}
+
+interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
+  label: string;
+  error?: string;
+  hint?: string;
+}
+
+export function Select({ label, error, hint, id, children, ...rest }: SelectProps) {
+  const selectId = id ?? rest.name;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={selectId} className="text-sm font-medium text-ivory-300">
+        {label}
+      </label>
+      <select
+        id={selectId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${selectId}-error` : undefined}
+        className={`rounded-md border bg-charcoal-800 px-3 py-2 text-sm text-ivory-100 focus:outline-none focus:ring-2 ${
+          error
+            ? "border-red-700 focus:border-red-500 focus:ring-red-900"
+            : "border-charcoal-600 focus:border-gold-500 focus:ring-gold-700"
+        }`}
+        {...rest}
+      >
+        {children}
+      </select>
+      {error ? (
+        <p id={`${selectId}-error`} role="alert" className="text-xs text-red-400">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="text-xs text-ivory-500">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+type BadgeTone = "muted" | "gold" | "success" | "danger";
+
+const badgeStyles: Record<BadgeTone, string> = {
+  muted: "border-charcoal-600 bg-charcoal-800 text-ivory-300",
+  gold: "border-gold-700 bg-gold-500/10 text-gold-300",
+  success: "border-emerald-800 bg-emerald-950/60 text-emerald-200",
+  danger: "border-red-800 bg-red-950/60 text-red-200",
+};
+
+export function Badge({
+  tone = "muted",
+  children,
+  className = "",
+}: {
+  tone?: BadgeTone;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${badgeStyles[tone]} ${className}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function Skeleton({ className = "" }: { className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`animate-pulse rounded-md bg-charcoal-700 ${className}`}
+    />
+  );
+}
+
+export function Pagination({
+  page,
+  totalPages,
+  onChange,
+}: {
+  page: number;
+  totalPages: number;
+  onChange: (page: number) => void;
+}) {
+  if (totalPages <= 1) return null;
+  return (
+    <nav aria-label="Сторінки подій" className="flex items-center justify-center gap-3">
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={page <= 1}
+        onClick={() => onChange(page - 1)}
+      >
+        Назад
+      </Button>
+      <p className="text-sm text-ivory-300" aria-live="polite">
+        Сторінка {page} з {totalPages}
+      </p>
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={page >= totalPages}
+        onClick={() => onChange(page + 1)}
+      >
+        Далі
+      </Button>
+    </nav>
   );
 }

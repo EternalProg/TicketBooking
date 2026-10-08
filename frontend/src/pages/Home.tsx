@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Button, Card } from "../components/ui.tsx";
+import { Button, Card, GoldLink } from "../components/ui.tsx";
 import { useAuth } from "../auth/AuthContext.tsx";
 
 export function HomePage() {
@@ -21,9 +21,14 @@ export function HomePage() {
         </p>
         <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
           {user ? (
-            <Link to="/profile">
-              <Button>Перейти до кабінету</Button>
-            </Link>
+            <>
+              <Link to="/profile">
+                <Button>Перейти до кабінету</Button>
+              </Link>
+              <Link to="/events">
+                <Button variant="ghost">Переглянути події</Button>
+              </Link>
+            </>
           ) : (
             <>
               <Link to="/register">
@@ -35,12 +40,20 @@ export function HomePage() {
             </>
           )}
         </div>
+        {user ? null : (
+          <p className="mt-4 text-sm text-ivory-500">
+            <GoldLink to="/events">Переглянути афішу без реєстрації</GoldLink>
+          </p>
+        )}
       </section>
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Афіша подій">
           <p className="text-sm leading-relaxed text-ivory-300">
-            Перелік концертів, лекцій та змагань зʼявиться тут зовсім скоро.
+            Концерти, лекції та змагання — обирайте подію до душі.
+          </p>
+          <p className="mt-3 text-sm">
+            <GoldLink to="/events">Переглянути всі події</GoldLink>
           </p>
         </Card>
         <Card title="Бронювання">
