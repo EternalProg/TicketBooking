@@ -79,6 +79,12 @@ export async function categoriesRoutes(
         description:
           "Delete a category (Admin only; blocked with 409 when events or interests reference it)",
         params: toJsonSchema(categoryIdParamSchema),
+        response: {
+          200: {
+            type: "object",
+            properties: { message: { type: "string" } },
+          },
+        },
         security: [{ bearerAuth: [] }],
       },
       preHandler: [authenticate, authorize("ADMIN")],

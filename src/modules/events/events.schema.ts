@@ -37,6 +37,8 @@ export const createEventResponseSchema = z.object({
     name: z.string(),
   }),
   createdAt: z.string(),
+  soldTickets: z.number(),
+  occupancy: z.number(),
 });
 
 export const updateEventBodySchema = z.object({

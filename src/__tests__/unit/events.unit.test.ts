@@ -105,6 +105,51 @@ describe("Events — GET /api/events", () => {
     expect(adminList.json().data[0]!.title).toBe("Draft Event");
   });
 
+  it("should exclude PUBLISHED past events from the public list", async () => {
+    const adminToken = await getAdminToken(app);
+    const create = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        title: "Soon Past Event",
+        description: "Desc",
+        date: "2028-09-01T18:00:00Z",
+        location: "Loc",
+        totalTickets: 10,
+        price: 5,
+        categoryId: "test-cat-music",
+      },
+    });
+    expect(create.statusCode).toBe(201);
+    const id = create.json().id as string;
+
+    const publish = await app.inject({
+      method: "PUT",
+      url: `/api/events/${id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { status: "PUBLISHED" },
+    });
+    expect(publish.statusCode).toBe(200);
+
+    // Date-only updates on an already-PUBLISHED event are allowed to move the
+    // date into the past, which isolates the public-list date predicate.
+    const backdate = await app.inject({
+      method: "PUT",
+      url: `/api/events/${id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { date: "2020-01-01T18:00:00Z" },
+    });
+    expect(backdate.statusCode).toBe(200);
+
+    const publicList = await app.inject({ method: "GET", url: "/api/events" });
+    expect(publicList.statusCode).toBe(200);
+    expect(publicList.json().pagination.total).toBe(2);
+    expect(publicList.json().data.map((event: { id: string }) => event.id)).not.toContain(
+      id,
+    );
+  });
+
   it("should search by title", async () => {
     const response = await app.inject({
       method: "GET",
@@ -206,6 +251,17 @@ describe("Events — GET /api/events", () => {
     const response = await app.inject({
       method: "GET",
       url: "/api/events?sort=price&order=asc&limit=100",
+    });
+    expect(response.statusCode).toBe(200);
+    const prices = response.json().data.map((event: { price: number }) => event.price);
+    const sorted = [...prices].sort((a, b) => a - b);
+    expect(prices).toEqual(sorted);
+  });
+
+  it("should default to ascending order when order is omitted", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/events?sort=price&limit=100",
     });
     expect(response.statusCode).toBe(200);
     const prices = response.json().data.map((event: { price: number }) => event.price);
@@ -352,6 +408,10 @@ describe("Events — POST /api/events (admin)", () => {
     expect(body.title).toBe("New Event");
     expect(body.status).toBe("DRAFT");
     expect(body.category.slug).toBe("music");
+    expect(body.soldTickets).toBe(0);
+    expect(typeof body.soldTickets).toBe("number");
+    expect(body.occupancy).toBe(0);
+    expect(typeof body.occupancy).toBe("number");
   });
 
   it("should reject creation with unknown categoryId with 404 and stable code", async () => {

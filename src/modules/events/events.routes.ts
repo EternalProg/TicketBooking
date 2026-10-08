@@ -83,6 +83,7 @@ export async function eventsRoutes(
           "Update an event: fields, category, or lifecycle status DRAFT→PUBLISHED→CANCELLED (Admin only)",
         body: toJsonSchema(updateEventBodySchema),
         params: toJsonSchema(eventIdParamSchema),
+        response: { 200: toJsonSchema(eventResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
       preHandler: [authenticate, authorize("ADMIN")],
@@ -97,6 +98,12 @@ export async function eventsRoutes(
         tags: ["Events"],
         description: "Delete an event (Admin only)",
         params: toJsonSchema(eventIdParamSchema),
+        response: {
+          200: {
+            type: "object",
+            properties: { message: { type: "string" } },
+          },
+        },
         security: [{ bearerAuth: [] }],
       },
       preHandler: [authenticate, authorize("ADMIN")],
