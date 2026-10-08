@@ -22,11 +22,19 @@ export interface AdminBookingFilter {
   status?: string;
 }
 
+export interface ConfirmedBookingHistoryItem {
+  eventId: string;
+  categoryId: string;
+  title: string;
+  description: string;
+}
+
 export interface BookingRepository {
   transaction<T>(fn: (tx: PrismaTransactionClient) => Promise<T>): Promise<T>;
   findByUserPage(userId: string, skip: number, take: number): Promise<BookingWithEvent[]>;
   countByUser(userId: string): Promise<number>;
   findByIdDetailed(id: string): Promise<BookingWithEvent | null>;
+  findConfirmedByUser(userId: string): Promise<ConfirmedBookingHistoryItem[]>;
   findAdminPage(
     filter: AdminBookingFilter,
     skip: number,
@@ -71,6 +79,23 @@ export class PrismaBookingRepository implements BookingRepository {
         },
       },
     });
+  }
+
+  async findConfirmedByUser(userId: string): Promise<ConfirmedBookingHistoryItem[]> {
+    const bookings = await prisma.booking.findMany({
+      where: { userId, status: "CONFIRMED" },
+      include: {
+        event: {
+          select: { id: true, categoryId: true, title: true, description: true },
+        },
+      },
+    });
+    return bookings.map((booking) => ({
+      eventId: booking.event.id,
+      categoryId: booking.event.categoryId,
+      title: booking.event.title,
+      description: booking.event.description,
+    }));
   }
 
   async findAdminPage(

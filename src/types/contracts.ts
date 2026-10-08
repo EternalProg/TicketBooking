@@ -199,11 +199,42 @@ export interface AdminServiceContract {
   getDemandReport(): Promise<DemandReport>;
 }
 
+export interface RecommendationsServiceContract {
+  getRecommendations(
+    userId: string,
+    limit?: number,
+    strategy?: string,
+  ): Promise<{
+    data: Array<{
+      event: EventResponse;
+      score: number;
+      components: {
+        interestCategoryMatch: number;
+        historyAffinity: number;
+        textSimilarity: number;
+        popularity: number;
+        dateProximity: number;
+        capacityRatio: number;
+      };
+      reasons: string[];
+    }>;
+    strategy: "personalized" | "popularity" | "upcoming";
+  }>;
+  getInterests(
+    userId: string,
+  ): Promise<{ categoryIds: string[]; keywords: string | null }>;
+  setInterests(userId: string, categoryIds: string[]): Promise<{ categoryIds: string[] }>;
+  setPreferences(userId: string, keywords: string): Promise<{ keywords: string | null }>;
+}
+
+export type RecommendationServiceContract = RecommendationsServiceContract;
+
 export interface AppDependencies {
   authService: AuthServiceContract;
   eventsService: EventsServiceContract;
   categoriesService: CategoriesServiceContract;
   bookingsService: BookingsServiceContract;
+  recommendationService: RecommendationServiceContract;
   adminService: AdminServiceContract;
   tokenBlacklist: TokenBlacklist;
   healthService: HealthServiceContract;

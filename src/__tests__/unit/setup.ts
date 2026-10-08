@@ -8,6 +8,7 @@ import type {
   CategoriesServiceContract,
   EventsServiceContract,
   HealthServiceContract,
+  RecommendationServiceContract,
   TokenBlacklist,
 } from "../../types/contracts.js";
 import type {
@@ -27,6 +28,15 @@ import {
 import { BookingError } from "../../domain/errors.js";
 import { EventError } from "../../domain/errors.js";
 import { CategoryError } from "../../domain/errors.js";
+import { AppError } from "../../domain/errors.js";
+import {
+  RECOMMENDATIONS_MAX_LIMIT,
+  PREFERENCE_KEYWORDS_MAX_LENGTH,
+} from "../../modules/recommendations/recommendation.service.js";
+import { buildRankContext } from "../../modules/recommendations/strategies.js";
+import { selectStrategy } from "../../modules/recommendations/strategy.factory.js";
+import { eventTokens } from "../../domain/recommendation.js";
+import { tokenize } from "../../domain/tokenize.js";
 import {
   HIGH_OCCUPANCY_THRESHOLD,
   LOW_OCCUPANCY_THRESHOLD,
@@ -118,6 +128,7 @@ class TestStore {
   events = new Map<string, TestEvent>();
   bookings = new Map<string, TestBooking>();
   interests: Array<{ userId: string; categoryId: string }> = [];
+  keywords = new Map<string, string>();
 
   reset(): void {
     this.users.clear();
@@ -125,6 +136,7 @@ class TestStore {
     this.events.clear();
     this.bookings.clear();
     this.interests = [];
+    this.keywords.clear();
 
     this.users.set("test-admin-id", {
       id: "test-admin-id",
@@ -1097,6 +1109,160 @@ function serializeAdminBooking(
   };
 }
 
+class FakeRecommendationService implements RecommendationServiceContract {
+  constructor(private store: TestStore) {}
+
+  async getRecommendations(userId: string, limit: number = 6, strategy: string = "auto") {
+    if (!Number.isInteger(limit) || limit < 1 || limit > RECOMMENDATIONS_MAX_LIMIT) {
+      throw new AppError(
+        "Ліміт має бути цілим числом від 1 до 20",
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+    if (
+      strategy !== "auto" &&
+      strategy !== "personalized" &&
+      strategy !== "popularity" &&
+      strategy !== "upcoming"
+    ) {
+      throw new AppError("Невідома стратегія", 400, "VALIDATION_ERROR");
+    }
+
+    const now = new Date();
+    const interestIds = this.store.interests
+      .filter((interest) => interest.userId === userId)
+      .map((interest) => interest.categoryId);
+    const keywords = this.store.keywords.get(userId) ?? null;
+    const history = [...this.store.bookings.values()]
+      .filter((booking) => booking.userId === userId && booking.status === "CONFIRMED")
+      .map((booking) => {
+        const event = this.store.events.get(booking.eventId)!;
+        return {
+          eventId: booking.eventId,
+          categoryId: event.categoryId,
+          title: event.title,
+          description: event.description,
+        };
+      });
+
+    const bookedEventIds = new Set(history.map((item) => item.eventId));
+    const candidates = [...this.store.events.values()].filter(
+      (event) =>
+        event.status === "PUBLISHED" &&
+        event.date.getTime() > now.getTime() &&
+        event.availableTickets > 0 &&
+        !bookedEventIds.has(event.id),
+    );
+    const maxConfirmed = candidates.reduce(
+      (max, event) => Math.max(max, soldTicketsFor(this.store, event.id)),
+      0,
+    );
+
+    const bookingsPerCategory = new Map<string, number>();
+    for (const item of history) {
+      bookingsPerCategory.set(
+        item.categoryId,
+        (bookingsPerCategory.get(item.categoryId) ?? 0) + 1,
+      );
+    }
+
+    const context = buildRankContext({
+      interests: interestIds,
+      keywordTokens: tokenize(keywords ?? ""),
+      historyTokens: [
+        ...new Set(history.flatMap((item) => eventTokens(item.title, item.description))),
+      ],
+      bookingsPerCategory,
+      totalConfirmed: history.length,
+      now,
+      maxConfirmedTickets: maxConfirmed,
+    });
+
+    const selected = selectStrategy({
+      hasInterests: interestIds.length > 0,
+      hasHistory: history.length > 0,
+      requested: strategy,
+    });
+
+    const data = selected
+      .rank(
+        context,
+        candidates.map((event) => ({
+          id: event.id,
+          categoryId: event.categoryId,
+          title: event.title,
+          description: event.description,
+          date: event.date,
+          totalTickets: event.totalTickets,
+          availableTickets: event.availableTickets,
+          confirmedTickets: soldTicketsFor(this.store, event.id),
+        })),
+      )
+      .slice(0, limit)
+      .map((ranked) => ({
+        event: serializeEvent(
+          this.store.events.get(ranked.event.id)!,
+          soldTicketsFor(this.store, ranked.event.id),
+        ),
+        score: ranked.score,
+        components: { ...ranked.components },
+        reasons: [...ranked.reasons],
+      }));
+
+    return { data, strategy: selected.name };
+  }
+
+  async getInterests(userId: string) {
+    return {
+      categoryIds: this.store.interests
+        .filter((interest) => interest.userId === userId)
+        .map((interest) => interest.categoryId),
+      keywords: this.store.keywords.get(userId) ?? null,
+    };
+  }
+
+  async setInterests(userId: string, categoryIds: string[]) {
+    const unique = [...new Set(categoryIds)];
+    for (const categoryId of unique) {
+      const category = this.store.categories.get(categoryId);
+      if (!category) {
+        throw new CategoryError("Категорію не знайдено", 404, "CATEGORY_INVALID");
+      }
+      if (!category.isActive) {
+        throw new CategoryError(
+          "Категорія неактивна і не може бути обрана як інтерес",
+          400,
+          "CATEGORY_INVALID",
+        );
+      }
+    }
+    this.store.interests = [
+      ...this.store.interests.filter((interest) => interest.userId !== userId),
+      ...[...new Set(unique)].sort().map((categoryId) => ({ userId, categoryId })),
+    ];
+    return { categoryIds: [...new Set(unique)].sort() };
+  }
+
+  async setPreferences(userId: string, keywords: string) {
+    const trimmed = keywords.trim();
+    if (trimmed.length > PREFERENCE_KEYWORDS_MAX_LENGTH) {
+      throw new AppError(
+        "Ключові слова мають містити не більше 500 символів",
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+    const value = trimmed.length === 0 ? null : trimmed;
+    if (value === null) {
+      this.store.keywords.delete(userId);
+    } else {
+      this.store.keywords.set(userId, value);
+    }
+    return { keywords: value };
+  }
+}
+
 const store = new TestStore();
 const tokenBlacklist = new InMemoryTokenBlacklist();
 const dependencies: AppDependencies = {
@@ -1104,6 +1270,7 @@ const dependencies: AppDependencies = {
   eventsService: new FakeEventsService(store),
   categoriesService: new FakeCategoriesService(store),
   bookingsService: new FakeBookingsService(store),
+  recommendationService: new FakeRecommendationService(store),
   adminService: new FakeAdminService(store),
   tokenBlacklist,
   healthService: new FakeHealthService(),

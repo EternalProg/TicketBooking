@@ -68,6 +68,7 @@ export interface EventRepository {
   }>;
   getById(id: string, isAdmin?: boolean): Promise<EventResponse | null>;
   findRawById(id: string): Promise<EventRecord | null>;
+  listEligible(now: Date): Promise<EventResponse[]>;
   create(data: EventCreateData): Promise<EventResponse>;
   update(
     id: string,
@@ -185,6 +186,24 @@ export class PrismaEventRepository implements EventRepository {
 
   async findRawById(id: string) {
     return prisma.event.findUnique({ where: { id } });
+  }
+
+  // Eligibility for recommendations: future, published, tickets available.
+  // Draft/cancelled/past/sold-out events never reach the ranking step.
+  async listEligible(now: Date) {
+    const events = await prisma.event.findMany({
+      where: {
+        status: "PUBLISHED",
+        date: { gt: now },
+        availableTickets: { gt: 0 },
+      },
+      orderBy: { date: "asc" },
+      include: EVENT_INCLUDE,
+    });
+    const soldByEventId = await fetchConfirmedSoldTickets(
+      events.map((event) => event.id),
+    );
+    return events.map((event) => serializeEvent(event, soldByEventId.get(event.id) ?? 0));
   }
 
   async create(data: EventCreateData) {

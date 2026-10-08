@@ -57,6 +57,12 @@ class FakeBookingRepository implements BookingRepository {
     return this.findByIdDetailedResult;
   }
 
+  async findConfirmedByUser(): Promise<
+    Array<{ eventId: string; categoryId: string; title: string; description: string }>
+  > {
+    return [];
+  }
+
   async findAdminPage(filter: AdminBookingFilter, skip: number, take: number) {
     this.findAdminPageCalls.push({ filter, skip, take });
     return this.findAdminPageResult;
@@ -164,7 +170,9 @@ describe("BookingsService", () => {
         where: { id: "event-1" },
         data: { availableTickets: { decrement: 2 } },
       });
-      expect(observer.events).toEqual([{ type: "booking.created", eventId: "event-1" }]);
+      expect(observer.events).toEqual([
+        { type: "booking.created", eventId: "event-1", userId: "user-1" },
+      ]);
     });
 
     it("should reject with 404 when event not found", async () => {
@@ -292,7 +300,9 @@ describe("BookingsService", () => {
         where: { id: "event-1" },
         data: { availableTickets: { decrement: 3 } },
       });
-      expect(observer.events).toEqual([{ type: "booking.created", eventId: "event-1" }]);
+      expect(observer.events).toEqual([
+        { type: "booking.created", eventId: "event-1", userId: "user-1" },
+      ]);
     });
 
     it("should decrement full quantity on same-quantity rebooking (not zero)", async () => {
@@ -370,7 +380,7 @@ describe("BookingsService", () => {
         data: { availableTickets: { increment: 2 } },
       });
       expect(observer.events).toEqual([
-        { type: "booking.cancelled", eventId: "event-1" },
+        { type: "booking.cancelled", eventId: "event-1", userId: "user-1" },
       ]);
     });
 
@@ -386,7 +396,7 @@ describe("BookingsService", () => {
       expect(result).toEqual({ id: "booking-1", status: "CANCELLED" });
       expect(mockTx.event.update).toHaveBeenCalled();
       expect(observer.events).toEqual([
-        { type: "booking.cancelled", eventId: "event-1" },
+        { type: "booking.cancelled", eventId: "event-1", userId: "user-1" },
       ]);
     });
 

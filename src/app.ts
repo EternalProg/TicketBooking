@@ -12,6 +12,7 @@ import { eventsRoutes } from "./modules/events/events.routes.js";
 import { categoriesRoutes } from "./modules/categories/categories.routes.js";
 import { bookingsRoutes } from "./modules/bookings/bookings.routes.js";
 import { adminRoutes } from "./modules/admin/admin.routes.js";
+import { recommendationsRoutes } from "./modules/recommendations/recommendation.routes.js";
 import { loggerConfig } from "./lib/logger.js";
 import { createAuthenticate } from "./middleware/authenticate.js";
 import { createOptionalAuthenticate } from "./middleware/optional-authenticate.js";
@@ -55,6 +56,12 @@ export async function buildApp(dependencies: AppDependencies) {
     optionalAuthenticate,
   );
   await bookingsRoutes(app, API_PREFIX, dependencies.bookingsService, authenticate);
+  await recommendationsRoutes(
+    app,
+    API_PREFIX,
+    dependencies.recommendationService,
+    authenticate,
+  );
   await adminRoutes(app, API_PREFIX, dependencies.adminService, authenticate);
 
   return app;

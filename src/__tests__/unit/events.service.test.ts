@@ -85,6 +85,10 @@ class FakeEventRepository implements EventRepository {
     this.countBookingsCalls.push(eventId);
     return this.bookingCount;
   }
+
+  async listEligible(): Promise<EventResponse[]> {
+    return [];
+  }
 }
 
 class FakeCategoryRepository implements CategoryRepository {

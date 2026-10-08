@@ -121,7 +121,7 @@ export class BookingsService implements BookingsServiceContract {
       return serializeBooking(booking);
     });
 
-    await this.observer.notify({ type: "booking.created", eventId });
+    await this.observer.notify({ type: "booking.created", eventId, userId });
 
     return result;
   }
@@ -196,7 +196,11 @@ export class BookingsService implements BookingsServiceContract {
       return { id, status: "CANCELLED" as const, eventId: booking.event.id };
     });
 
-    await this.observer.notify({ type: "booking.cancelled", eventId: result.eventId });
+    await this.observer.notify({
+      type: "booking.cancelled",
+      eventId: result.eventId,
+      userId,
+    });
 
     return { id: result.id, status: result.status };
   }

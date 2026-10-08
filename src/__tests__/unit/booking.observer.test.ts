@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockRedis = vi.hoisted(() => ({
   invalidateEventCache: vi.fn(),
+  invalidateRecommendations: vi.fn(),
 }));
 
 vi.mock("../../lib/redis.js", () => mockRedis);
@@ -18,6 +19,7 @@ vi.mock("../../lib/logger.js", () => ({ logger: mockLogger }));
 import {
   BookingObserver,
   createEventCacheSubscriber,
+  createRecommendationCacheSubscriber,
 } from "../../observers/booking.observer.js";
 
 describe("BookingObserver", () => {
@@ -35,7 +37,11 @@ describe("BookingObserver", () => {
       seen.push(`second:${event.type}`);
     });
 
-    await observer.notify({ type: "booking.created", eventId: "event-1" });
+    await observer.notify({
+      type: "booking.created",
+      eventId: "event-1",
+      userId: "user-1",
+    });
 
     expect(seen).toEqual(["first:booking.created", "second:booking.created"]);
   });
@@ -69,10 +75,10 @@ describe("createEventCacheSubscriber", () => {
   it("should invalidate the event detail and list caches after booking", async () => {
     const subscriber = createEventCacheSubscriber();
 
-    await subscriber({ type: "booking.created", eventId: "event-1" });
+    await subscriber({ type: "booking.created", eventId: "event-1", userId: "user-1" });
     expect(mockRedis.invalidateEventCache).toHaveBeenCalledWith("event-1");
 
-    await subscriber({ type: "booking.cancelled", eventId: "event-2" });
+    await subscriber({ type: "booking.cancelled", eventId: "event-2", userId: "user-2" });
     expect(mockRedis.invalidateEventCache).toHaveBeenCalledWith("event-2");
   });
 
@@ -98,8 +104,31 @@ describe("createEventCacheSubscriber", () => {
     const subscriber = createEventCacheSubscriber();
 
     await expect(
-      subscriber({ type: "booking.created", eventId: "event-1" }),
+      subscriber({ type: "booking.created", eventId: "event-1", userId: "user-1" }),
     ).resolves.toBeUndefined();
     expect(mockLogger.warn).toHaveBeenCalled();
+  });
+});
+
+describe("createRecommendationCacheSubscriber", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("should invalidate the user's recommendation cache on booking events", async () => {
+    const subscriber = createRecommendationCacheSubscriber();
+
+    await subscriber({ type: "booking.created", eventId: "event-1", userId: "user-1" });
+    expect(mockRedis.invalidateRecommendations).toHaveBeenCalledWith("user-1");
+
+    await subscriber({ type: "booking.cancelled", eventId: "event-2", userId: "user-2" });
+    expect(mockRedis.invalidateRecommendations).toHaveBeenCalledWith("user-2");
+  });
+
+  it("should ignore non-booking events", async () => {
+    const subscriber = createRecommendationCacheSubscriber();
+
+    await subscriber({ type: "category.mutated" });
+    expect(mockRedis.invalidateRecommendations).not.toHaveBeenCalled();
   });
 });

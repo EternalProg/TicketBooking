@@ -14,10 +14,13 @@ import { PrismaUserRepository } from "./repositories/user.repository.js";
 import { PrismaEventRepository } from "./repositories/event.repository.js";
 import { PrismaBookingRepository } from "./repositories/booking.repository.js";
 import { PrismaCategoryRepository } from "./repositories/category.repository.js";
+import { PrismaInterestRepository } from "./repositories/interest.repository.js";
 import { PrismaReportRepository } from "./repositories/report.repository.js";
+import { RecommendationService } from "./modules/recommendations/recommendation.service.js";
 import {
   BookingObserver,
   createEventCacheSubscriber,
+  createRecommendationCacheSubscriber,
 } from "./observers/booking.observer.js";
 import { blacklistToken, isTokenBlacklisted } from "./lib/redis.js";
 
@@ -67,11 +70,13 @@ export function createProductionDependencies(): AppDependencies {
 
   const observer = new BookingObserver();
   observer.subscribe(createEventCacheSubscriber());
+  observer.subscribe(createRecommendationCacheSubscriber());
 
   const userRepository = new PrismaUserRepository();
   const eventRepository = new PrismaEventRepository();
   const bookingRepository = new PrismaBookingRepository();
   const categoryRepository = new PrismaCategoryRepository();
+  const interestRepository = new PrismaInterestRepository();
   const reportRepository = new PrismaReportRepository();
 
   return {
@@ -79,6 +84,12 @@ export function createProductionDependencies(): AppDependencies {
     eventsService: new EventsService(eventRepository, categoryRepository, observer),
     categoriesService: new CategoriesService(categoryRepository, observer),
     bookingsService: new BookingsService(bookingRepository, observer),
+    recommendationService: new RecommendationService(
+      interestRepository,
+      categoryRepository,
+      eventRepository,
+      bookingRepository,
+    ),
     adminService: new AdminService(reportRepository),
     tokenBlacklist,
     healthService: new ProductionHealthService(),

@@ -9,9 +9,11 @@ let redis: Redis | null = null;
 const BLACKLIST_PREFIX = "blacklist:jti:";
 const EVENTS_LIST_PREFIX = "events:list:";
 const EVENTS_DETAIL_PREFIX = "events:detail:";
+const RECOMMENDATIONS_PREFIX = "recommendations:user:";
 
 const EVENTS_LIST_TTL = 300; // 5 minutes
 const EVENTS_DETAIL_TTL = 600; // 10 minutes
+export const RECOMMENDATIONS_TTL = 300; // 5 minutes
 
 export function getRedis(): Redis {
   if (!redis) {
@@ -113,6 +115,43 @@ export async function invalidateEventCache(id?: string): Promise<void> {
   }
 
   const stream = r.scanStream({ match: `${EVENTS_LIST_PREFIX}*`, count: 100 });
+  const keys: string[] = [];
+  for await (const batch of stream) {
+    keys.push(...batch);
+  }
+  if (keys.length > 0) {
+    await r.del(...keys);
+  }
+}
+
+// --- Recommendation cache (per user + limit + strategy) ---
+
+export async function cacheRecommendations(
+  userId: string,
+  limit: number,
+  strategy: string,
+  data: unknown,
+): Promise<void> {
+  const key = `${RECOMMENDATIONS_PREFIX}${userId}:${limit}:${strategy}`;
+  await cacheSet(key, data, RECOMMENDATIONS_TTL);
+}
+
+export async function getCachedRecommendations<T>(
+  userId: string,
+  limit: number,
+  strategy: string,
+): Promise<T | null> {
+  const key = `${RECOMMENDATIONS_PREFIX}${userId}:${limit}:${strategy}`;
+  return cacheGet<T>(key);
+}
+
+export async function invalidateRecommendations(userId: string): Promise<void> {
+  const r = getRedis();
+  if (r.status !== "ready") return;
+  const stream = r.scanStream({
+    match: `${RECOMMENDATIONS_PREFIX}${userId}:*`,
+    count: 100,
+  });
   const keys: string[] = [];
   for await (const batch of stream) {
     keys.push(...batch);
