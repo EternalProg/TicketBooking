@@ -1,0 +1,59 @@
+import { Link } from "react-router-dom";
+import { Button, Card } from "../components/ui.tsx";
+import { useAuth } from "../auth/AuthContext.tsx";
+
+export function HomePage() {
+  const { user } = useAuth();
+
+  return (
+    <div className="flex flex-col gap-8">
+      <section className="rounded-lg border border-charcoal-700 bg-charcoal-900 px-6 py-12 text-center md:py-16">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-gold-400">
+          Університетські події
+        </p>
+        <h1 className="mx-auto max-w-2xl font-display text-4xl leading-tight md:text-5xl">
+          Квитки на найкращі події вашого університету
+        </h1>
+        <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-ivory-300 md:text-base">
+          UniTicketBooking — це сервіс бронювання квитків на концерти, лекції,
+          спортивні змагання та інші університетські заходи. Створіть обліковий
+          запис, щоб бронювати місця та отримувати персональні рекомендації.
+        </p>
+        <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          {user ? (
+            <Link to="/profile">
+              <Button>Перейти до кабінету</Button>
+            </Link>
+          ) : (
+            <>
+              <Link to="/register">
+                <Button>Зареєструватися</Button>
+              </Link>
+              <Link to="/login">
+                <Button variant="ghost">Увійти</Button>
+              </Link>
+            </>
+          )}
+        </div>
+      </section>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card title="Афіша подій">
+          <p className="text-sm leading-relaxed text-ivory-300">
+            Перелік концертів, лекцій та змагань зʼявиться тут зовсім скоро.
+          </p>
+        </Card>
+        <Card title="Бронювання">
+          <p className="text-sm leading-relaxed text-ivory-300">
+            Оберіть подію та забронюйте місце в кілька кліків — скоро.
+          </p>
+        </Card>
+        <Card title="Рекомендації">
+          <p className="text-sm leading-relaxed text-ivory-300">
+            Персональні добірки подій за вашими інтересами — скоро.
+          </p>
+        </Card>
+      </div>
+    </div>
+  );
+}

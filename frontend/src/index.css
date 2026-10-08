@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+/*
+ * UniTicketBooking — luxury-minimal design tokens (Tailwind CSS v4).
+ * All hex colors live here (and only here). Components must use the
+ * generated utilities (bg-charcoal-*, text-gold-*, font-display, …).
+ */
+@theme {
+  --font-display: Georgia, "Times New Roman", "Nimbus Roman", serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+
+  /* Dark charcoal surfaces */
+  --color-charcoal-950: #121214;
+  --color-charcoal-900: #1a1b1e;
+  --color-charcoal-850: #1f2024;
+  --color-charcoal-800: #26272d;
+  --color-charcoal-700: #33343c;
+  --color-charcoal-600: #4a4b55;
+
+  /* Warm gold accent (#c9a227 family) */
+  --color-gold-200: #f0dfa8;
+  --color-gold-300: #e3c964;
+  --color-gold-400: #d4af37;
+  --color-gold-500: #c9a227;
+  --color-gold-600: #a8861d;
+  --color-gold-700: #856a17;
+
+  /* Ivory text */
+  --color-ivory-100: #f5f1e6;
+  --color-ivory-300: #d8d2c2;
+  --color-ivory-500: #a8a294;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-charcoal-950);
+    color: var(--color-ivory-100);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background-color: var(--color-gold-500);
+    color: var(--color-charcoal-950);
+  }
+}

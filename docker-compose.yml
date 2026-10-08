@@ -44,5 +44,12 @@ services:
     ports:
       - "3000:3000"
 
+  frontend:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "5173:5173"
+
 volumes:
   mysql_data:
