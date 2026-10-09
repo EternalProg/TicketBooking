@@ -42,13 +42,20 @@ export class ApiError extends Error {
   readonly status: number;
   /** Raw server message (English/debug) — never render directly to users. */
   readonly detail: string | undefined;
+  /**
+   * Raw backend `code` (e.g. `BOOKING_CANCEL_WINDOW_CLOSED`, `EVENT_CANCELLED`).
+   * Often absent — the backend only sets it for some domain failures.
+   * Domain clients use it to pick exact Ukrainian messages; never render it.
+   */
+  readonly rawCode: string | undefined;
 
-  constructor(code: StableErrorCode, status: number, detail?: string) {
+  constructor(code: StableErrorCode, status: number, detail?: string, rawCode?: string) {
     super(UKRAINIAN_MESSAGES[code]);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
     this.detail = detail;
+    this.rawCode = rawCode;
   }
 }
 
@@ -215,17 +222,21 @@ export async function apiFetch<T>(
 
   if (!response.ok) {
     const body = await safeJson(response);
-    const code = toStableCode(
-      response.status,
+    const bodyCode =
       typeof body === "object" && body !== null
         ? (body as { code?: unknown }).code
-        : undefined,
-    );
+        : undefined;
+    const code = toStableCode(response.status, bodyCode);
     const detail =
       typeof body === "object" && body !== null
         ? readDetail((body as { message?: unknown }).message)
         : undefined;
-    throw new ApiError(code, response.status, detail);
+    throw new ApiError(
+      code,
+      response.status,
+      detail,
+      typeof bodyCode === "string" && bodyCode.length > 0 ? bodyCode : undefined,
+    );
   }
 
   if (response.status === 204) {
@@ -253,6 +264,18 @@ export const api = {
     apiFetch<T>(path, {
       ...options,
       method: "POST",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  put: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    apiFetch<T>(path, {
+      ...options,
+      method: "PUT",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  patch: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    apiFetch<T>(path, {
+      ...options,
+      method: "PATCH",
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
 };

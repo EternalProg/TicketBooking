@@ -12,6 +12,8 @@ import {
 } from "../components/ui.tsx";
 import { getEvent } from "../lib/events.ts";
 import type { EventItem } from "../lib/events.ts";
+import { createBooking, toBookingMessage } from "../lib/bookings.ts";
+import type { Booking } from "../lib/bookings.ts";
 
 function EventNotFound() {
   return (
@@ -24,6 +26,99 @@ function EventNotFound() {
       <Link to="/events">
         <Button>До всіх подій</Button>
       </Link>
+    </div>
+  );
+}
+
+/**
+ * Booking widget for authenticated users: quantity stepper capped by the
+ * loaded event's `availableTickets` (never a hardcoded constant) → create →
+ * success state linking to `/bookings`. Backend 409/400 failures map to
+ * Ukrainian messages via `toBookingMessage`.
+ */
+function BookingWidget({
+  event,
+  onBooked,
+}: {
+  event: EventItem;
+  onBooked: () => void;
+}) {
+  const max = Math.max(1, event.availableTickets);
+  const [quantity, setQuantity] = useState(1);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [booked, setBooked] = useState<Booking | null>(null);
+
+  const safeQuantity = Math.max(1, Math.min(max, quantity));
+
+  async function handleBook(): Promise<void> {
+    setPending(true);
+    setError(null);
+    try {
+      const result = await createBooking(event.id, safeQuantity);
+      setBooked(result);
+      onBooked();
+    } catch (err: unknown) {
+      setError(toBookingMessage(err));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (booked !== null) {
+    return (
+      <div
+        role="status"
+        className="flex flex-col gap-2 rounded-md border border-emerald-800 bg-emerald-950/60 px-4 py-3 text-sm text-emerald-200"
+      >
+        <p>
+          Успішно забронювано: {booked.quantity} квит. на «{event.title}».
+        </p>
+        <p>
+          <GoldLink to="/bookings">Переглянути мої бронювання</GoldLink>
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-3">
+        <span className="text-sm text-ivory-300">Кількість квитків:</span>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={pending || safeQuantity <= 1}
+            onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+            aria-label="Зменшити кількість"
+          >
+            −
+          </Button>
+          <span
+            className="min-w-8 text-center text-sm font-semibold text-ivory-100"
+            aria-live="polite"
+          >
+            {safeQuantity}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={pending || safeQuantity >= max}
+            onClick={() => setQuantity((q) => Math.min(max, q + 1))}
+            aria-label="Збільшити кількість"
+          >
+            +
+          </Button>
+        </div>
+        <span className="text-xs text-ivory-500">Доступно: {max}</span>
+      </div>
+      {error !== null ? <Alert tone="error">{error}</Alert> : null}
+      <div>
+        <Button type="button" loading={pending} onClick={() => void handleBook()}>
+          Забронювати
+        </Button>
+      </div>
     </div>
   );
 }
@@ -182,13 +277,7 @@ export function EventDetailPage() {
               Розпродано
             </Button>
           ) : isAuthenticated ? (
-            <Button
-              type="button"
-              disabled
-              title="Бронювання зʼявиться на наступному етапі"
-            >
-              Бронювання — скоро
-            </Button>
+            <BookingWidget event={event} onBooked={handleRetry} />
           ) : (
             <Link to="/login" state={{ from: `/events/${event.id}` }}>
               <Button type="button" title="Увійдіть, щоб забронювати місце">

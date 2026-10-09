@@ -8,6 +8,9 @@ import { EventDetailPage } from "./pages/EventDetail.tsx";
 import { LoginPage } from "./pages/Login.tsx";
 import { RegisterPage } from "./pages/Register.tsx";
 import { ProfilePage } from "./pages/Profile.tsx";
+import { BookingsPage } from "./pages/Bookings.tsx";
+import { RecommendationsPage } from "./pages/Recommendations.tsx";
+import { InterestsPage } from "./pages/Interests.tsx";
 import { NotFoundPage } from "./pages/NotFound.tsx";
 
 export default function App() {
@@ -26,6 +29,30 @@ export default function App() {
               element={
                 <RequireAuth>
                   <ProfilePage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/bookings"
+              element={
+                <RequireAuth>
+                  <BookingsPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/recommendations"
+              element={
+                <RequireAuth>
+                  <RecommendationsPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/interests"
+              element={
+                <RequireAuth>
+                  <InterestsPage />
                 </RequireAuth>
               }
             />
