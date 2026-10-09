@@ -93,12 +93,29 @@ export function Layout({ children }: { children: ReactNode }) {
                   Кабінет
                 </NavLink>
                 {user.role === "ADMIN" ? (
-                  <span
-                    title="Адміністрування зʼявиться в наступних етапах"
-                    className="cursor-not-allowed rounded-md px-3 py-2 text-sm font-medium text-ivory-500"
-                  >
-                    Адмін
-                  </span>
+                  <>
+                    <NavLink
+                      to="/admin"
+                      className={navClass}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Дашборд
+                    </NavLink>
+                    <NavLink
+                      to="/admin/events"
+                      className={navClass}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Події
+                    </NavLink>
+                    <NavLink
+                      to="/admin/categories"
+                      className={navClass}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Категорії
+                    </NavLink>
+                  </>
                 ) : null}
                 <button
                   type="button"

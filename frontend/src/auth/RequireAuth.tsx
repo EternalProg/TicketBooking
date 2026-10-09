@@ -24,8 +24,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 /**
- * Admin-only stub for future phases. Non-admin users are sent home.
- * Full admin UI arrives in Phases 10–12.
+ * Admin-only guard for `/admin/*`. Non-admin users are sent home.
  */
 export function RequireAdmin({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();

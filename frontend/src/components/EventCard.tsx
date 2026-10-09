@@ -14,7 +14,14 @@ export function EventCard({ event }: { event: EventItem }) {
       to={`/events/${event.id}`}
       className="group flex flex-col gap-3 rounded-lg border border-charcoal-700 bg-charcoal-900 p-5 shadow-lg transition-colors hover:border-gold-600"
     >
-      <div className="flex flex-wrap items-center gap-2">
+      {event.imageUrl ? (
+        <img
+          src={event.imageUrl}
+          alt=""
+          loading="lazy"
+          className="h-40 w-full rounded-md object-cover"
+        />
+      ) : null}      <div className="flex flex-wrap items-center gap-2">
         <Badge tone="gold">{event.category.name}</Badge>
         {soldOut ? (
           <Badge tone="danger">Розпродано</Badge>

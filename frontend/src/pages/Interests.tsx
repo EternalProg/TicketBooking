@@ -70,7 +70,8 @@ export function InterestsPage() {
     setSuccess(false);
     try {
       const interests = await setInterests(checked);
-      // PUT returns only { categoryIds } — PATCH preferences only when the
+      // PUT replaces the category set and returns the fresh interests
+      // ({ categoryIds, keywords }) — PATCH preferences only when the
       // keywords actually changed to avoid needless writes.
       const nextKeywords = trimmed.length === 0 ? null : trimmed;
       if (nextKeywords !== savedKeywords) {

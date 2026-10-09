@@ -224,6 +224,13 @@ export function EventDetailPage() {
           {event.title}
         </h1>
 
+        {event.imageUrl ? (
+          <img
+            src={event.imageUrl}
+            alt=""
+            className="max-h-96 w-full rounded-md object-cover"
+          />
+        ) : null}
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-ivory-500">Дата і час</dt>
