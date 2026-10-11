@@ -10,7 +10,7 @@ export const registerResponseSchema = z.object({
   id: z.string(),
   email: z.string(),
   name: z.string(),
-  role: z.enum(["USER", "ADMIN"]),
+  role: z.enum(["USER", "ADMIN", "ORGANIZER"]),
 });
 
 export const loginBodySchema = z.object({
@@ -25,7 +25,7 @@ export const loginResponseSchema = z.object({
     id: z.string(),
     email: z.string(),
     name: z.string(),
-    role: z.enum(["USER", "ADMIN"]),
+    role: z.enum(["USER", "ADMIN", "ORGANIZER"]),
   }),
 });
 
@@ -41,6 +41,6 @@ export const meResponseSchema = z.object({
   id: z.string(),
   email: z.string(),
   name: z.string(),
-  role: z.enum(["USER", "ADMIN"]),
+  role: z.enum(["USER", "ADMIN", "ORGANIZER"]),
   createdAt: z.string(),
 });

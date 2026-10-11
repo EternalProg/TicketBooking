@@ -35,7 +35,7 @@ export async function bookingsRoutes(
         response: { 201: toJsonSchema(bookingResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("USER", "ADMIN")],
+      preHandler: [authenticate, authorize("USER", "ADMIN", "ORGANIZER")],
     },
     controller.create,
   );

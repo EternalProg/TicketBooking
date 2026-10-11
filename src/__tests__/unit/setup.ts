@@ -7,7 +7,9 @@ import type {
   BookingsServiceContract,
   CategoriesServiceContract,
   EventsServiceContract,
+  EventRequester,
   HealthServiceContract,
+  OrganizerServiceContract,
   RecommendationServiceContract,
   TokenBlacklist,
 } from "../../types/contracts.js";
@@ -17,6 +19,9 @@ import type {
   CategoryResponse,
   EventResponse,
   EventStatus,
+  OrganizerRequestDetailResponse,
+  OrganizerRequestResponse,
+  OrganizerRequestStatus,
   Role,
 } from "../../types/responses.js";
 import type { FastifyInstance } from "fastify";
@@ -77,10 +82,24 @@ type TestEvent = {
   price: number;
   imageUrl: string | null;
   status: EventStatus;
+  suspendReason: string | null;
+  organizerId: string | null;
   categoryId: string;
   category: { id: string; name: string; slug: string };
   createdBy: { id: string; name: string };
   createdAt: Date;
+};
+
+type TestOrganizerRequest = {
+  id: string;
+  userId: string;
+  status: OrganizerRequestStatus;
+  message: string | null;
+  reason: string | null;
+  reviewedBy: string | null;
+  reviewedAt: Date | null;
+  createdAt: Date;
+  decidedAt: Date | null;
 };
 
 type TestBooking = {
@@ -95,10 +114,13 @@ type TestBooking = {
 };
 
 const ALLOWED_TRANSITIONS: Record<EventStatus, readonly EventStatus[]> = {
-  DRAFT: ["PUBLISHED", "CANCELLED"],
-  PUBLISHED: ["CANCELLED"],
+  DRAFT: ["PUBLISHED", "CANCELLED", "SUSPENDED"],
+  PUBLISHED: ["CANCELLED", "SUSPENDED"],
+  SUSPENDED: ["PUBLISHED", "DRAFT", "CANCELLED"],
   CANCELLED: [],
 };
+
+const DEMOTE_SUSPEND_REASON = "Роль організатора відкликано";
 
 function categoryRef(slug: string): { id: string; name: string; slug: string } {
   const entry = CATEGORY_SEED_DATA.find((candidate) => candidate.slug === slug);
@@ -127,6 +149,7 @@ class TestStore {
   categories = new Map<string, TestCategory>();
   events = new Map<string, TestEvent>();
   bookings = new Map<string, TestBooking>();
+  organizerRequests = new Map<string, TestOrganizerRequest>();
   interests: Array<{ userId: string; categoryId: string }> = [];
   keywords = new Map<string, string>();
 
@@ -135,6 +158,7 @@ class TestStore {
     this.categories.clear();
     this.events.clear();
     this.bookings.clear();
+    this.organizerRequests.clear();
     this.interests = [];
     this.keywords.clear();
 
@@ -179,6 +203,8 @@ class TestStore {
       price: 50,
       imageUrl: null,
       status: "PUBLISHED",
+      suspendReason: null,
+      organizerId: null,
       categoryId: "test-cat-music",
       category: categoryRef("music"),
       createdBy: { id: "test-admin-id", name: "Admin" },
@@ -195,6 +221,8 @@ class TestStore {
       price: 100,
       imageUrl: null,
       status: "PUBLISHED",
+      suspendReason: null,
+      organizerId: null,
       categoryId: "test-cat-theatre",
       category: categoryRef("theatre"),
       createdBy: { id: "test-admin-id", name: "Admin" },
@@ -335,17 +363,30 @@ class FakeEventsService implements EventsServiceContract {
     sort?: "date" | "price" | "popularity" | "availability";
     order?: "asc" | "desc";
     isAdmin?: boolean;
+    requester?: EventRequester;
   }) {
     const isAdmin = params.isAdmin === true;
+    const isOwnerScope = !isAdmin && params.requester?.role === "ORGANIZER";
     let events = [...this.store.events.values()];
 
-    if (!isAdmin) {
+    if (isAdmin) {
+      if (params.status) {
+        events = events.filter((event) => event.status === params.status);
+      }
+    } else if (isOwnerScope) {
+      // Owner-scoped listing mirrors production: only own rows in every
+      // status (no forced PUBLISHED, no future-only); ?status= narrows
+      // within the owned rows.
+      const ownerId = (params.requester as EventRequester).userId;
+      events = events.filter((event) => event.organizerId === ownerId);
+      if (params.status) {
+        events = events.filter((event) => event.status === params.status);
+      }
+    } else {
       const now = Date.now();
       events = events.filter(
         (event) => event.status === "PUBLISHED" && event.date.getTime() > now,
       );
-    } else if (params.status) {
-      events = events.filter((event) => event.status === params.status);
     }
 
     if (params.category) {
@@ -437,25 +478,36 @@ class FakeEventsService implements EventsServiceContract {
     };
   }
 
-  async getById(id: string, isAdmin = false) {
+  async getById(id: string, isAdmin = false, requesterId?: string) {
     const event = this.store.events.get(id);
     if (!event) return null;
-    if (!isAdmin && event.status !== "PUBLISHED") return null;
+    if (!isAdmin && event.status !== "PUBLISHED") {
+      if (
+        requesterId === undefined ||
+        event.organizerId === null ||
+        event.organizerId !== requesterId
+      ) {
+        return null;
+      }
+    }
     return serializeEvent(event, soldTicketsFor(this.store, id));
   }
 
-  async create(data: {
-    title: string;
-    description: string;
-    date: string;
-    location: string;
-    totalTickets: number;
-    price: number;
-    imageUrl?: string;
-    categoryId: string;
-    status?: EventStatus;
-    createdById: string;
-  }) {
+  async create(
+    data: {
+      title: string;
+      description: string;
+      date: string;
+      location: string;
+      totalTickets: number;
+      price: number;
+      imageUrl?: string;
+      categoryId: string;
+      status?: EventStatus;
+      createdById: string;
+    },
+    auth?: EventRequester,
+  ) {
     const createdBy = this.store.users.get(data.createdById);
     if (!createdBy) {
       throw new Error("Creator not found");
@@ -482,6 +534,17 @@ class FakeEventsService implements EventsServiceContract {
       );
     }
 
+    if (
+      auth?.role === "ORGANIZER" &&
+      (status === "SUSPENDED" || status === "CANCELLED")
+    ) {
+      throw new EventError(
+        "Недопустима зміна статусу події",
+        409,
+        "EVENT_STATUS_TRANSITION_INVALID",
+      );
+    }
+
     const event: TestEvent = {
       id: crypto.randomUUID(),
       title: data.title,
@@ -493,6 +556,8 @@ class FakeEventsService implements EventsServiceContract {
       price: data.price,
       imageUrl: data.imageUrl ?? null,
       status,
+      suspendReason: null,
+      organizerId: auth?.role === "ORGANIZER" ? data.createdById : null,
       categoryId: category.id,
       category: { id: category.id, name: category.name, slug: category.slug },
       createdBy: { id: createdBy.id, name: createdBy.name },
@@ -515,10 +580,21 @@ class FakeEventsService implements EventsServiceContract {
       categoryId?: string;
       status?: EventStatus;
     },
+    auth?: EventRequester,
   ) {
     const event = this.store.events.get(id);
     if (!event) {
       return null;
+    }
+
+    if (auth?.role === "ORGANIZER") {
+      if (event.organizerId === null || event.organizerId !== auth.userId) {
+        throw new EventError(
+          "Ви не є власником цієї події",
+          403,
+          "EVENT_ORGANIZER_FORBIDDEN",
+        );
+      }
     }
 
     if (data.totalTickets !== undefined) {
@@ -566,6 +642,13 @@ class FakeEventsService implements EventsServiceContract {
           "EVENT_STATUS_TRANSITION_INVALID",
         );
       }
+      if (event.status === "SUSPENDED" && auth?.role === "ORGANIZER") {
+        throw new EventError(
+          "Недопустима зміна статусу події",
+          409,
+          "EVENT_STATUS_TRANSITION_INVALID",
+        );
+      }
       if (data.status === "PUBLISHED" && event.date.getTime() <= Date.now()) {
         throw new EventError(
           "Неможливо опублікувати подію з датою у минулому",
@@ -574,15 +657,67 @@ class FakeEventsService implements EventsServiceContract {
         );
       }
       event.status = data.status;
+      if (event.status !== "SUSPENDED") {
+        event.suspendReason = null;
+      }
+    } else if (
+      event.status === "SUSPENDED" &&
+      auth?.role === "ORGANIZER" &&
+      (data.title !== undefined ||
+        data.description !== undefined ||
+        data.date !== undefined ||
+        data.location !== undefined ||
+        data.totalTickets !== undefined ||
+        data.price !== undefined ||
+        data.imageUrl !== undefined ||
+        data.categoryId !== undefined)
+    ) {
+      // Organizer content edits on a suspended event return it to DRAFT.
+      event.status = "DRAFT";
+      event.suspendReason = null;
     }
 
     return serializeEvent(event);
   }
 
-  async delete(id: string) {
+  async suspend(id: string, reason: string) {
+    const event = this.store.events.get(id);
+    if (!event) {
+      return null;
+    }
+    if (event.status === "CANCELLED") {
+      throw new EventError(
+        "Недопустима зміна статусу події",
+        409,
+        "EVENT_STATUS_TRANSITION_INVALID",
+      );
+    }
+    if (!ALLOWED_TRANSITIONS[event.status].includes("SUSPENDED")) {
+      throw new EventError(
+        "Недопустима зміна статусу події",
+        409,
+        "EVENT_STATUS_TRANSITION_INVALID",
+      );
+    }
+    event.status = "SUSPENDED";
+    event.suspendReason = reason;
+    return serializeEvent(event);
+  }
+
+  async delete(id: string, auth?: EventRequester) {
     const event = this.store.events.get(id);
     if (!event) {
       return false;
+    }
+
+    if (auth?.role === "ORGANIZER") {
+      if (event.organizerId === null || event.organizerId !== auth.userId) {
+        throw new EventError(
+          "Ви не є власником цієї події",
+          403,
+          "EVENT_ORGANIZER_FORBIDDEN",
+        );
+      }
     }
 
     const hasBookings = [...this.store.bookings.values()].some(
@@ -700,6 +835,13 @@ class FakeBookingsService implements BookingsServiceContract {
         "Неможливо забронювати квитки: подію скасовано",
         409,
         "EVENT_CANCELLED",
+      );
+    }
+    if (event.status === "SUSPENDED") {
+      throw new BookingError(
+        "Неможливо забронювати квитки: подію призупинено",
+        409,
+        "EVENT_SUSPENDED",
       );
     }
     if (event.status !== "PUBLISHED") {
@@ -1043,6 +1185,8 @@ function serializeEvent(event: TestEvent, soldTickets = 0): EventResponse {
     price: event.price,
     imageUrl: event.imageUrl,
     status: event.status,
+    suspendReason: event.suspendReason,
+    organizerId: event.organizerId,
     category: { ...event.category },
     createdBy: event.createdBy,
     createdAt: event.createdAt.toISOString(),
@@ -1263,6 +1407,190 @@ class FakeRecommendationService implements RecommendationServiceContract {
   }
 }
 
+class FakeOrganizerService implements OrganizerServiceContract {
+  constructor(private store: TestStore) {}
+
+  async submit(userId: string, message?: string): Promise<OrganizerRequestResponse> {
+    const user = this.store.users.get(userId);
+    if (!user) {
+      throw new AppError("Користувача не знайдено", 404, "USER_NOT_FOUND");
+    }
+    if (user.role !== "USER") {
+      throw new AppError(
+        "Тільки користувачі з роллю USER можуть подавати заявку на роль організатора",
+        403,
+        "ORGANIZER_REQUEST_ROLE_INVALID",
+      );
+    }
+    const pending = [...this.store.organizerRequests.values()].find(
+      (request) => request.userId === userId && request.status === "PENDING",
+    );
+    if (pending) {
+      throw new AppError(
+        "У вас вже є активна заявка на роль організатора",
+        409,
+        "ORGANIZER_REQUEST_EXISTS",
+      );
+    }
+    const request: TestOrganizerRequest = {
+      id: crypto.randomUUID(),
+      userId,
+      status: "PENDING",
+      message: message?.trim() ? message.trim() : null,
+      reason: null,
+      reviewedBy: null,
+      reviewedAt: null,
+      createdAt: new Date(),
+      decidedAt: null,
+    };
+    this.store.organizerRequests.set(request.id, request);
+    return serializeOrganizerRequest(request);
+  }
+
+  async myRequest(userId: string): Promise<OrganizerRequestResponse | null> {
+    const latest = [...this.store.organizerRequests.values()]
+      .filter((request) => request.userId === userId)
+      .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())[0];
+    return latest ? serializeOrganizerRequest(latest) : null;
+  }
+
+  async list(params: {
+    page: number;
+    limit: number;
+    status?: OrganizerRequestStatus;
+  }): Promise<{
+    data: OrganizerRequestDetailResponse[];
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  }> {
+    let requests = [...this.store.organizerRequests.values()].sort(
+      (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
+    );
+    if (params.status) {
+      requests = requests.filter((request) => request.status === params.status);
+    }
+    const total = requests.length;
+    const skip = (params.page - 1) * params.limit;
+    return {
+      data: requests.slice(skip, skip + params.limit).map((request) => {
+        const user = this.store.users.get(request.userId)!;
+        return serializeOrganizerRequestDetail(request, {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+        });
+      }),
+      pagination: {
+        page: params.page,
+        limit: params.limit,
+        total,
+        totalPages: Math.ceil(total / params.limit),
+      },
+    };
+  }
+
+  async review(
+    id: string,
+    decision: "approve" | "reject",
+    reason: string | undefined,
+    reviewerId: string,
+  ): Promise<OrganizerRequestResponse> {
+    const request = this.store.organizerRequests.get(id);
+    if (!request) {
+      throw new AppError("Заявку не знайдено", 404, "ORGANIZER_REQUEST_NOT_FOUND");
+    }
+    if (request.status !== "PENDING") {
+      throw new AppError("Заявка вже розглянута", 409, "ORGANIZER_REQUEST_NOT_PENDING");
+    }
+    const trimmed = reason?.trim() ? reason.trim() : null;
+    if (decision === "reject") {
+      if (!trimmed) {
+        throw new AppError(
+          "Для відхилення заявки потрібно вказати причину",
+          400,
+          "ORGANIZER_REQUEST_REASON_REQUIRED",
+        );
+      }
+      request.status = "REJECTED";
+      request.reason = trimmed;
+      request.reviewedBy = reviewerId;
+      request.reviewedAt = new Date();
+      request.decidedAt = new Date();
+      return serializeOrganizerRequest(request);
+    }
+    request.status = "APPROVED";
+    request.reason = trimmed;
+    request.reviewedBy = reviewerId;
+    request.reviewedAt = new Date();
+    request.decidedAt = new Date();
+    // Re-check the applicant role inside the review (mirrors production):
+    // only a current USER can be promoted.
+    const applicant = this.store.users.get(request.userId);
+    if (!applicant) {
+      throw new AppError("Користувача не знайдено", 404, "USER_NOT_FOUND");
+    }
+    if (applicant.role !== "USER") {
+      throw new AppError(
+        "Тільки користувачі з роллю USER можуть отримати роль організатора",
+        403,
+        "ORGANIZER_REQUEST_ROLE_INVALID",
+      );
+    }
+    this.store.users.get(request.userId)!.role = "ORGANIZER";
+    return serializeOrganizerRequest(request);
+  }
+
+  async demote(userId: string): Promise<{
+    userId: string;
+    role: "USER";
+    suspendedEvents: number;
+  }> {
+    const user = this.store.users.get(userId);
+    if (!user) {
+      throw new AppError("Користувача не знайдено", 404, "USER_NOT_FOUND");
+    }
+    if (user.role !== "ORGANIZER") {
+      throw new AppError("Користувач не є організатором", 409, "USER_NOT_ORGANIZER");
+    }
+    user.role = "USER";
+    let suspendedEvents = 0;
+    for (const event of this.store.events.values()) {
+      if (event.organizerId !== userId) continue;
+      if (event.status === "DRAFT" || event.status === "PUBLISHED") {
+        event.status = "SUSPENDED";
+        event.suspendReason = DEMOTE_SUSPEND_REASON;
+        suspendedEvents += 1;
+      } else if (event.status === "SUSPENDED") {
+        // Already suspended: keep the existing reason, still count the row.
+        suspendedEvents += 1;
+      }
+    }
+    return { userId, role: "USER" as const, suspendedEvents };
+  }
+}
+
+function serializeOrganizerRequest(
+  request: TestOrganizerRequest,
+): OrganizerRequestResponse {
+  return {
+    id: request.id,
+    userId: request.userId,
+    status: request.status,
+    message: request.message,
+    reason: request.reason,
+    reviewedBy: request.reviewedBy,
+    reviewedAt: request.reviewedAt ? request.reviewedAt.toISOString() : null,
+    createdAt: request.createdAt.toISOString(),
+    decidedAt: request.decidedAt ? request.decidedAt.toISOString() : null,
+  };
+}
+
+function serializeOrganizerRequestDetail(
+  request: TestOrganizerRequest,
+  user: { id: string; name: string; email: string },
+): OrganizerRequestDetailResponse {
+  return { ...serializeOrganizerRequest(request), user };
+}
+
 const store = new TestStore();
 const tokenBlacklist = new InMemoryTokenBlacklist();
 const dependencies: AppDependencies = {
@@ -1272,6 +1600,7 @@ const dependencies: AppDependencies = {
   bookingsService: new FakeBookingsService(store),
   recommendationService: new FakeRecommendationService(store),
   adminService: new FakeAdminService(store),
+  organizerService: new FakeOrganizerService(store),
   tokenBlacklist,
   healthService: new FakeHealthService(),
 };
@@ -1293,4 +1622,4 @@ afterAll(async () => {
 });
 
 export { app };
-export type { TestStore, TestEvent, TestCategory };
+export type { TestStore, TestEvent, TestCategory, TestOrganizerRequest };

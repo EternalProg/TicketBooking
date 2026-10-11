@@ -6,7 +6,7 @@ import {
   getCachedEvent,
 } from "../lib/redis.js";
 import type { Prisma, Event as EventRecord } from "../generated/prisma/client.js";
-import type { EventResponse, EventStatus } from "../types/responses.js";
+import type { EventResponse, EventStatus, Role } from "../types/responses.js";
 
 export type { EventRecord };
 
@@ -33,6 +33,11 @@ export interface EventListFilter {
   sort?: EventSortField;
   order?: EventSortOrder;
   isAdmin?: boolean;
+  // Owner scope for ORGANIZER listing: organizers see only their own rows
+  // (organizerId = requesterId) in every status; ?status= narrows within the
+  // owned rows. Guests/USERs leave both fields unset (public predicate).
+  requesterId?: string;
+  requesterRole?: Role;
 }
 
 export interface EventCreateData {
@@ -47,6 +52,7 @@ export interface EventCreateData {
   status: EventStatus;
   categoryId: string;
   createdById: string;
+  organizerId: string | null;
 }
 
 export interface EventUpdateData {
@@ -59,6 +65,7 @@ export interface EventUpdateData {
   imageUrl?: string | null;
   categoryId?: string;
   status?: EventStatus;
+  suspendReason?: string | null;
 }
 
 export interface EventRepository {
@@ -66,7 +73,11 @@ export interface EventRepository {
     data: EventResponse[];
     pagination: { page: number; limit: number; total: number; totalPages: number };
   }>;
-  getById(id: string, isAdmin?: boolean): Promise<EventResponse | null>;
+  getById(
+    id: string,
+    isAdmin?: boolean,
+    requesterId?: string,
+  ): Promise<EventResponse | null>;
   findRawById(id: string): Promise<EventRecord | null>;
   listEligible(now: Date): Promise<EventResponse[]>;
   create(data: EventCreateData): Promise<EventResponse>;
@@ -82,14 +93,24 @@ export interface EventRepository {
 export class PrismaEventRepository implements EventRepository {
   async list(filter: EventListFilter) {
     const isAdmin = filter.isAdmin === true;
+    const isOwnerScope =
+      !isAdmin &&
+      filter.requesterRole === "ORGANIZER" &&
+      filter.requesterId !== undefined;
 
     const where: Prisma.EventWhereInput = {};
 
-    if (!isAdmin) {
+    if (isAdmin) {
+      if (filter.status) where.status = filter.status;
+    } else if (isOwnerScope) {
+      // Owner-scoped listing: only own rows, in every status — no forced
+      // PUBLISHED and no future-only predicate. ?status= applies within the
+      // owned rows.
+      where.organizerId = filter.requesterId;
+      if (filter.status) where.status = filter.status;
+    } else {
       // Public listing: only future published events, always.
       where.status = "PUBLISHED";
-    } else if (filter.status) {
-      where.status = filter.status;
     }
 
     if (filter.categoryId) {
@@ -106,8 +127,10 @@ export class PrismaEventRepository implements EventRepository {
     {
       // Public listing stays future-only even when a range is requested
       // (past bounds simply yield an empty slice via the ANDed conditions).
+      // Owner-scoped (organizer) and admin listings have no future-only
+      // predicate: organizers see own past/draft rows too.
       const dateFilter: Prisma.DateTimeFilter = {};
-      if (!isAdmin) dateFilter.gt = new Date();
+      if (!isAdmin && !isOwnerScope) dateFilter.gt = new Date();
       if (filter.dateFrom) dateFilter.gte = new Date(filter.dateFrom);
       if (filter.dateTo) dateFilter.lte = new Date(filter.dateTo);
       if (Object.keys(dateFilter).length > 0) where.date = dateFilter;
@@ -126,6 +149,9 @@ export class PrismaEventRepository implements EventRepository {
       where.availableTickets = { equals: 0 };
     }
 
+    // The cache key is the full filter, which includes requesterId for
+    // owner-scoped listings — organizer A never reads organizer B's cached
+    // page (no cross-organizer cache poisoning).
     const cacheKey = { ...filter, isAdmin } as unknown as Record<string, unknown>;
     const cached = await getCachedEventList<{
       data: ReturnType<typeof serializeEvent>[];
@@ -163,10 +189,12 @@ export class PrismaEventRepository implements EventRepository {
     return result;
   }
 
-  async getById(id: string, isAdmin = false) {
+  async getById(id: string, isAdmin = false, requesterId?: string) {
     const cached = await getCachedEvent<ReturnType<typeof serializeEvent>>(id);
     if (cached) {
-      if (!isAdmin && cached.status !== "PUBLISHED") return null;
+      if (!isAdmin && cached.status !== "PUBLISHED" && !isOwner(cached, requesterId)) {
+        return null;
+      }
       return cached;
     }
 
@@ -176,7 +204,12 @@ export class PrismaEventRepository implements EventRepository {
     });
 
     if (!event) return null;
-    if (!isAdmin && event.status !== "PUBLISHED") return null;
+    // Public detail mirrors the list predicate (PUBLISHED only). Admins see
+    // everything; organizers additionally see their own non-published events
+    // (DRAFT/SUSPENDED/CANCELLED owned rows), everyone else gets a 404.
+    if (!isAdmin && event.status !== "PUBLISHED" && !isOwner(event, requesterId)) {
+      return null;
+    }
 
     const soldByEventId = await fetchConfirmedSoldTickets([event.id]);
     const result = serializeEvent(event, soldByEventId.get(event.id) ?? 0);
@@ -220,6 +253,7 @@ export class PrismaEventRepository implements EventRepository {
         status: data.status,
         categoryId: data.categoryId,
         createdById: data.createdById,
+        organizerId: data.organizerId,
       },
       include: EVENT_INCLUDE,
     });
@@ -255,6 +289,10 @@ export class PrismaEventRepository implements EventRepository {
       updateData.status = data.status;
     }
 
+    if (data.suspendReason !== undefined) {
+      updateData.suspendReason = data.suspendReason;
+    }
+
     const event = await prisma.event.update({
       where: { id },
       data: updateData,
@@ -286,6 +324,8 @@ function serializeEvent(
     price: number | { toString(): string };
     imageUrl: string | null;
     status: EventStatus;
+    suspendReason: string | null;
+    organizerId: string | null;
     category: { id: string; name: string; slug: string };
     createdBy: { id: string; name: string };
     createdAt: Date;
@@ -303,6 +343,8 @@ function serializeEvent(
     price: Number(event.price),
     imageUrl: event.imageUrl,
     status: event.status,
+    suspendReason: event.suspendReason,
+    organizerId: event.organizerId,
     category: {
       id: event.category.id,
       name: event.category.name,
@@ -313,6 +355,19 @@ function serializeEvent(
     soldTickets,
     occupancy: event.totalTickets > 0 ? soldTickets / event.totalTickets : 0,
   };
+}
+
+// Ownership for detail visibility: an organizer sees their own non-published
+// events; platform (organizerId NULL) events belong to nobody.
+function isOwner(
+  event: { organizerId: string | null },
+  requesterId: string | undefined,
+): boolean {
+  return (
+    requesterId !== undefined &&
+    event.organizerId !== null &&
+    event.organizerId === requesterId
+  );
 }
 
 // Popularity is approximated by booking interest: relation-count ordering

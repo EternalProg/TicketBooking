@@ -43,6 +43,13 @@ export class BookingsService implements BookingsServiceContract {
             "EVENT_CANCELLED",
           );
         }
+        if (event.status === "SUSPENDED") {
+          throw new BookingError(
+            "Неможливо забронювати квитки: подію призупинено",
+            409,
+            "EVENT_SUSPENDED",
+          );
+        }
         throw new BookingError(
           "Неможливо забронювати квитки: подію ще не опубліковано",
           409,

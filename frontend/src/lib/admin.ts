@@ -8,12 +8,19 @@
  *   (200 `{ message }`; 409 `EVENT_HAS_BOOKINGS` when bookings exist)
  *   (`src/modules/events/events.routes.ts:62-112`,
  *   `events.service.ts:182-212`).
- * - Lifecycle (`events.service.ts:10-14,229-238`): `DRAFT → PUBLISHED|CANCELLED`,
- *   `PUBLISHED → CANCELLED`, `CANCELLED → (terminal)`; anything else is
- *   `409 EVENT_STATUS_TRANSITION_INVALID`. Publishing with a past date is
- *   `409 EVENT_PUBLISH_PAST`; lowering `totalTickets` below sold is
- *   `409 EVENT_CAPACITY_BELOW_SOLD`; unknown/inactive `categoryId` is
- *   `404/400 CATEGORY_INVALID`.
+ * - Lifecycle (`events.service.ts:10-17,179-198,322-331`):
+ *   `DRAFT → PUBLISHED|CANCELLED|SUSPENDED`, `PUBLISHED → CANCELLED|SUSPENDED`,
+ *   `SUSPENDED → PUBLISHED|DRAFT|CANCELLED`, `CANCELLED → (terminal)`;
+ *   anything else is `409 EVENT_STATUS_TRANSITION_INVALID`. Only ADMIN
+ *   restores SUSPENDED explicitly (`PUT /api/events/:id` with the target
+ *   status); an ORGANIZER content edit on SUSPENDED auto-returns it to DRAFT
+ *   for re-moderation. Moderation entry point is
+ *   `POST /api/events/:id/suspend` (`{ reason }`, ADMIN only). Publishing
+ *   with a past date is `409 EVENT_PUBLISH_PAST`; lowering `totalTickets`
+ *   below sold is `409 EVENT_CAPACITY_BELOW_SOLD`; unknown/inactive
+ *   `categoryId` is `404/400 CATEGORY_INVALID`; touching foreign/platform
+ *   events as ORGANIZER is `403 EVENT_ORGANIZER_FORBIDDEN`; booking a
+ *   SUSPENDED event is `409 EVENT_SUSPENDED`.
  * - Categories: `POST /api/categories` (`{ name, slug }`, slug immutable),
  *   `PATCH /api/categories/:id` (`{ name?, isActive? }` — rename/deactivate);
  *   duplicate name/slug is `409 CATEGORY_DUPLICATE`; the UI offers no hard
@@ -247,6 +254,10 @@ export function toAdminEventMessage(err: unknown): string {
       return "Категорію не знайдено або вона неактивна.";
     case "CATEGORY_DUPLICATE":
       return "Категорія з такою назвою або slug вже існує.";
+    case "EVENT_SUSPENDED":
+      return "Подію призупинено і вона тимчасово недоступна для бронювання.";
+    case "EVENT_ORGANIZER_FORBIDDEN":
+      return "Ви не є власником цієї події.";
     default:
       break;
   }

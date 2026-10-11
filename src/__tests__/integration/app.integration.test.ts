@@ -242,3 +242,335 @@ describe("Integration critical paths (Phase 8)", () => {
     expect(Array.isArray(personalized.json().data)).toBe(true);
   });
 });
+
+describe("Integration organizer lifecycle (Phase 13)", () => {
+  const applicantEmail = "applicant@test.com";
+  const applicantPassword = "secret123";
+
+  async function registerApplicant(): Promise<void> {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { email: applicantEmail, password: applicantPassword, name: "Applicant" },
+    });
+    expect(response.statusCode).toBe(201);
+  }
+
+  async function login(email: string, password: string): Promise<string> {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email, password },
+    });
+    expect(response.statusCode).toBe(200);
+    return response.json().accessToken as string;
+  }
+
+  async function promoteApplicantToOrganizer(): Promise<string> {
+    await registerApplicant();
+    const applicantToken = await login(applicantEmail, applicantPassword);
+    const adminToken = await getAdminToken(app);
+
+    const submitted = await app.inject({
+      method: "POST",
+      url: "/api/me/organizer-request",
+      headers: { authorization: `Bearer ${applicantToken}` },
+      payload: { message: "Хочу організовувати події" },
+    });
+    expect(submitted.statusCode).toBe(201);
+
+    const review = await app.inject({
+      method: "PATCH",
+      url: `/api/admin/organizer-requests/${submitted.json().id as string}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { decision: "approve" },
+    });
+    expect(review.statusCode).toBe(200);
+    expect(review.json().status).toBe("APPROVED");
+
+    return login(applicantEmail, applicantPassword);
+  }
+
+  async function createEvent(
+    token: string,
+    overrides: Record<string, unknown> = {},
+  ): Promise<{ id: string; organizerId: string | null }> {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        title: "Organizer Event",
+        description: "Desc",
+        date: "2028-10-01T18:00:00Z",
+        location: "Loc",
+        totalTickets: 30,
+        price: 15,
+        categoryId: "test-cat-music",
+        status: "PUBLISHED",
+        ...overrides,
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    return {
+      id: response.json().id as string,
+      organizerId: response.json().organizerId as string | null,
+    };
+  }
+
+  it("should submit once, reject a double submit with 409, and report status", async () => {
+    await registerApplicant();
+    const token = await login(applicantEmail, applicantPassword);
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/me/organizer-request",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { message: "Мотивація" },
+    });
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toMatchObject({ status: "PENDING", message: "Мотивація" });
+
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/me/organizer-request",
+      headers: { authorization: `Bearer ${token}` },
+      payload: {},
+    });
+    expect(second.statusCode).toBe(409);
+    expect(second.json().code).toBe("ORGANIZER_REQUEST_EXISTS");
+
+    const status = await app.inject({
+      method: "GET",
+      url: "/api/me/organizer-request",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(status.statusCode).toBe(200);
+    expect(status.json().status).toBe("PENDING");
+  });
+
+  it("should promote the applicant to ORGANIZER on approval", async () => {
+    const organizerToken = await promoteApplicantToOrganizer();
+    const adminToken = await getAdminToken(app);
+
+    const me = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { authorization: `Bearer ${organizerToken}` },
+    });
+    expect(me.json().role).toBe("ORGANIZER");
+
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/admin/organizer-requests?status=APPROVED",
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().pagination.total).toBe(1);
+  });
+
+  it("should require a rejection reason and allow re-applying afterwards", async () => {
+    await registerApplicant();
+    const token = await login(applicantEmail, applicantPassword);
+    const adminToken = await getAdminToken(app);
+
+    const submitted = await app.inject({
+      method: "POST",
+      url: "/api/me/organizer-request",
+      headers: { authorization: `Bearer ${token}` },
+      payload: {},
+    });
+    const id = submitted.json().id as string;
+
+    const withoutReason = await app.inject({
+      method: "PATCH",
+      url: `/api/admin/organizer-requests/${id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { decision: "reject" },
+    });
+    expect(withoutReason.statusCode).toBe(400);
+    expect(withoutReason.json().code).toBe("ORGANIZER_REQUEST_REASON_REQUIRED");
+
+    const rejected = await app.inject({
+      method: "PATCH",
+      url: `/api/admin/organizer-requests/${id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { decision: "reject", reason: "Недостатньо інформації" },
+    });
+    expect(rejected.statusCode).toBe(200);
+
+    const reapply = await app.inject({
+      method: "POST",
+      url: "/api/me/organizer-request",
+      headers: { authorization: `Bearer ${token}` },
+      payload: {},
+    });
+    expect(reapply.statusCode).toBe(201);
+  });
+
+  it("should scope organizer events to the owner and block foreign mutations with 403", async () => {
+    const organizerToken = await promoteApplicantToOrganizer();
+    const adminToken = await getAdminToken(app);
+
+    const owned = await createEvent(organizerToken);
+    expect(owned.organizerId).not.toBeNull();
+
+    const platform = await createEvent(adminToken, { title: "Platform Event" });
+    expect(platform.organizerId).toBeNull();
+
+    const foreignUpdate = await app.inject({
+      method: "PUT",
+      url: `/api/events/${platform.id}`,
+      headers: { authorization: `Bearer ${organizerToken}` },
+      payload: { title: "Hijack" },
+    });
+    expect(foreignUpdate.statusCode).toBe(403);
+    expect(foreignUpdate.json().code).toBe("EVENT_ORGANIZER_FORBIDDEN");
+
+    const ownUpdate = await app.inject({
+      method: "PUT",
+      url: `/api/events/${owned.id}`,
+      headers: { authorization: `Bearer ${organizerToken}` },
+      payload: { title: "Own edit" },
+    });
+    expect(ownUpdate.statusCode).toBe(200);
+  });
+
+  it("should suspend invisibly/unbookably, auto-draft on organizer edit, and restore via admin only", async () => {
+    const organizerToken = await promoteApplicantToOrganizer();
+    const adminToken = await getAdminToken(app);
+    const userToken = await getAccessToken(app);
+
+    const owned = await createEvent(organizerToken);
+
+    const suspend = await app.inject({
+      method: "POST",
+      url: `/api/events/${owned.id}/suspend`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { reason: "Порушення правил" },
+    });
+    expect(suspend.statusCode).toBe(200);
+    expect(suspend.json()).toMatchObject({
+      status: "SUSPENDED",
+      suspendReason: "Порушення правил",
+    });
+
+    const publicList = await app.inject({ method: "GET", url: "/api/events" });
+    expect(
+      (publicList.json().data as Array<{ id: string }>).map((event) => event.id),
+    ).not.toContain(owned.id);
+
+    const publicDetail = await app.inject({
+      method: "GET",
+      url: `/api/events/${owned.id}`,
+    });
+    expect(publicDetail.statusCode).toBe(404);
+
+    const booking = await app.inject({
+      method: "POST",
+      url: "/api/bookings",
+      headers: { authorization: `Bearer ${userToken}` },
+      payload: { eventId: owned.id, quantity: 1 },
+    });
+    expect(booking.statusCode).toBe(409);
+    expect(booking.json().code).toBe("EVENT_SUSPENDED");
+
+    const edit = await app.inject({
+      method: "PUT",
+      url: `/api/events/${owned.id}`,
+      headers: { authorization: `Bearer ${organizerToken}` },
+      payload: { title: "Fixed" },
+    });
+    expect(edit.statusCode).toBe(200);
+    expect(edit.json().status).toBe("DRAFT");
+
+    const resuspend = await app.inject({
+      method: "POST",
+      url: `/api/events/${owned.id}/suspend`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { reason: "Ще раз" },
+    });
+    expect(resuspend.statusCode).toBe(200);
+
+    const organizerPublish = await app.inject({
+      method: "PUT",
+      url: `/api/events/${owned.id}`,
+      headers: { authorization: `Bearer ${organizerToken}` },
+      payload: { status: "PUBLISHED" },
+    });
+    expect(organizerPublish.statusCode).toBe(409);
+    expect(organizerPublish.json().code).toBe("EVENT_STATUS_TRANSITION_INVALID");
+
+    const adminPublish = await app.inject({
+      method: "PUT",
+      url: `/api/events/${owned.id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { status: "PUBLISHED" },
+    });
+    expect(adminPublish.statusCode).toBe(200);
+    expect(adminPublish.json().status).toBe("PUBLISHED");
+  });
+
+  it("should demote an organizer and suspend their active events with the fixed reason", async () => {
+    const organizerToken = await promoteApplicantToOrganizer();
+    const adminToken = await getAdminToken(app);
+
+    const active = await createEvent(organizerToken, { title: "Active" });
+    const cancelled = await createEvent(organizerToken, {
+      title: "To cancel",
+      status: "DRAFT",
+    });
+    const cancelResponse = await app.inject({
+      method: "PUT",
+      url: `/api/events/${cancelled.id}`,
+      headers: { authorization: `Bearer ${organizerToken}` },
+      payload: { status: "CANCELLED" },
+    });
+    expect(cancelResponse.statusCode).toBe(200);
+
+    const meBefore = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { authorization: `Bearer ${organizerToken}` },
+    });
+    const organizerUserId = meBefore.json().id as string;
+
+    const demote = await app.inject({
+      method: "POST",
+      url: `/api/admin/organizers/${organizerUserId}/demote`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(demote.statusCode).toBe(200);
+    expect(demote.json()).toMatchObject({
+      userId: organizerUserId,
+      role: "USER",
+      suspendedEvents: 1,
+    });
+
+    const meAfter = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: {
+        authorization: `Bearer ${await login(applicantEmail, applicantPassword)}`,
+      },
+    });
+    expect(meAfter.json().role).toBe("USER");
+
+    const activeDetail = await app.inject({
+      method: "GET",
+      url: `/api/events/${active.id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(activeDetail.json()).toMatchObject({
+      status: "SUSPENDED",
+      suspendReason: "Роль організатора відкликано",
+    });
+
+    const cancelledDetail = await app.inject({
+      method: "GET",
+      url: `/api/events/${cancelled.id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(cancelledDetail.json().status).toBe("CANCELLED");
+  });
+});

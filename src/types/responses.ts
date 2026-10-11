@@ -1,6 +1,8 @@
-export type Role = "USER" | "ADMIN";
+export type Role = "USER" | "ADMIN" | "ORGANIZER";
 
-export type EventStatus = "DRAFT" | "PUBLISHED" | "CANCELLED";
+export type EventStatus = "DRAFT" | "PUBLISHED" | "CANCELLED" | "SUSPENDED";
+
+export type OrganizerRequestStatus = "PENDING" | "APPROVED" | "REJECTED";
 
 export interface HealthStatus {
   status: "ok" | "degraded";
@@ -34,6 +36,8 @@ export interface EventResponse {
   price: number;
   imageUrl: string | null;
   status: EventStatus;
+  suspendReason: string | null;
+  organizerId: string | null;
   category: EventCategory;
   createdBy: { id: string; name: string };
   createdAt: string;
@@ -69,4 +73,20 @@ export interface AdminBookingResponse {
   event: { id: string; title: string; date: string; location: string };
   createdAt: string;
   updatedAt: string;
+}
+
+export interface OrganizerRequestResponse {
+  id: string;
+  userId: string;
+  status: OrganizerRequestStatus;
+  message: string | null;
+  reason: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface OrganizerRequestDetailResponse extends OrganizerRequestResponse {
+  user: { id: string; name: string; email: string };
 }

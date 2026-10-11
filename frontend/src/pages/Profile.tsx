@@ -5,7 +5,9 @@ import type { Profile } from "../auth/AuthContext.tsx";
 import { Alert, Button, Card, EmptyState, Spinner } from "../components/ui.tsx";
 
 function roleLabel(role: Profile["role"]): string {
-  return role === "ADMIN" ? "Адміністратор" : "Користувач";
+  if (role === "ADMIN") return "Адміністратор";
+  if (role === "ORGANIZER") return "Організатор";
+  return "Користувач";
 }
 
 export function ProfilePage() {

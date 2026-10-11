@@ -2,11 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from "react";
 import { ApiError, api, onSessionExpired, tokenStore } from "../lib/api.ts";
 
+export type UserRole = "USER" | "ORGANIZER" | "ADMIN";
+
 export interface SessionUser {
   id: string;
   email: string;
   name: string;
-  role: "USER" | "ADMIN";
+  role: UserRole;
 }
 
 export interface Profile extends SessionUser {

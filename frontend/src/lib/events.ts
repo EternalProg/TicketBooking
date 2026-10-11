@@ -20,7 +20,7 @@
 
 import { api } from "./api.ts";
 
-export type EventStatus = "DRAFT" | "PUBLISHED" | "CANCELLED";
+export type EventStatus = "DRAFT" | "PUBLISHED" | "CANCELLED" | "SUSPENDED";
 export type EventAvailability = "available" | "sold-out";
 export type EventSortField = "date" | "price" | "popularity" | "availability";
 export type EventSortOrder = "asc" | "desc";
@@ -42,6 +42,10 @@ export interface EventItem {
   price: number;
   imageUrl: string | null;
   status: EventStatus;
+  /** Moderation reason while SUSPENDED; null otherwise (`eventResponseSchema`). */
+  suspendReason: string | null;
+  /** Owner for ORGANIZER-created events; null for admin platform events. */
+  organizerId: string | null;
   category: EventCategory;
   createdBy: {
     id: string;

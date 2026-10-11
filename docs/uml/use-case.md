@@ -1,12 +1,14 @@
 # Діаграма прецедентів (Use Case)
 
-Актори: **Гість**, **Користувач (USER)**, **Адміністратор (ADMIN)**.
-Покриття функціональних вимог FR-1–FR-9 (див. README).
+Актори: **Гість**, **Користувач (USER)**, **Організатор (ORGANIZER)**,
+**Адміністратор (ADMIN)**.
+Покриття функціональних вимог FR-1–FR-10 (див. README).
 
 ```mermaid
 flowchart TB
     Guest["Гість"]
     User["Користувач (USER)"]
+    Organizer["Організатор (ORGANIZER)"]
     Admin["Адміністратор (ADMIN)"]
 
     subgraph Auth["FR-1 · Автентифікація"]
@@ -38,6 +40,14 @@ flowchart TB
         UC_Reports["Звіти: totals, occupancy,<br/>popularity, monthly, demand<br/>GET /api/admin/stats|reports/*"]
     end
 
+    subgraph Org["FR-10 · FR-2 · Організатори і модерація"]
+        UC_Apply["Заявка на роль організатора<br/>POST+GET /api/me/organizer-request"]
+        UC_OwnEvents["Власні події<br/>POST+PUT+DELETE /api/events (own only)"]
+        UC_Review["Розгляд заявок<br/>GET+PATCH /api/admin/organizer-requests"]
+        UC_Moderate["Призупинення / відновлення<br/>POST /api/events/:id/suspend<br/>PUT status SUSPENDED→PUBLISHED|DRAFT"]
+        UC_Demote["Відкликання ролі<br/>POST /api/admin/organizers/:userId/demote"]
+    end
+
     Guest --> UC_Register
     Guest --> UC_Login
     Guest --> UC_Browse
@@ -54,6 +64,13 @@ flowchart TB
     User --> UC_Cancel
     User --> UC_Interests
     User --> UC_Reco
+    User --> UC_Apply
+
+    Organizer --> UC_Login
+    Organizer --> UC_Profile
+    Organizer --> UC_Browse
+    Organizer --> UC_Book
+    Organizer --> UC_OwnEvents
 
     Admin --> UC_Login
     Admin --> UC_Profile
@@ -61,8 +78,14 @@ flowchart TB
     Admin --> UC_EventCRUD
     Admin --> UC_CatCRUD
     Admin --> UC_Reports
+    Admin --> UC_Review
+    Admin --> UC_Moderate
+    Admin --> UC_Demote
 
     UC_Cancel -. "409 BOOKING_CANCEL_WINDOW_CLOSED,<br/>якщо до події менше 24 год" .-> UC_Cancel
     UC_EventCRUD -. "409 EVENT_HAS_BOOKINGS,<br/>якщо є бронювання" .-> UC_EventCRUD
     UC_CatCRUD -. "деактивація замість видалення;<br/>409 CATEGORY_IN_USE" .-> UC_CatCRUD
+    UC_Apply -. "409 ORGANIZER_REQUEST_EXISTS;<br/>роль у JWT — потрібен повторний вхід" .-> UC_Apply
+    UC_OwnEvents -. "403 EVENT_ORGANIZER_FORBIDDEN (чужа);<br/>правка SUSPENDED → auto-DRAFT" .-> UC_OwnEvents
+    UC_Moderate -. "SUSPENDED невидима публічно;<br/>409 EVENT_SUSPENDED при бронюванні" .-> UC_Moderate
 ```

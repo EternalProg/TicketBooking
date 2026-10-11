@@ -6,12 +6,12 @@ declare module "@fastify/jwt" {
   interface FastifyJWT {
     payload: {
       id: string;
-      role?: "USER" | "ADMIN";
+      role?: "USER" | "ADMIN" | "ORGANIZER";
       jti: string;
     };
     user: {
       id: string;
-      role: "USER" | "ADMIN";
+      role: "USER" | "ADMIN" | "ORGANIZER";
       jti: string;
     };
   }

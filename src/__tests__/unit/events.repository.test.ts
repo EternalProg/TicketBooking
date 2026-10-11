@@ -192,4 +192,67 @@ describe("PrismaEventRepository.list — discovery query mapping", () => {
     expect(bookingGroupBy).not.toHaveBeenCalled();
     expect(result.data).toEqual([]);
   });
+
+  it("should scope ORGANIZER listing to owned rows without forced PUBLISHED or future-only", async () => {
+    await repository.list({
+      page: 1,
+      limit: 10,
+      requesterId: "org-1",
+      requesterRole: "ORGANIZER",
+    });
+
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ organizerId: "org-1" }),
+      }),
+    );
+    const where = findMany.mock.calls[0]![0].where as Record<string, unknown>;
+    expect(where["status"]).toBeUndefined();
+    expect(where["date"]).toBeUndefined();
+  });
+
+  it("should apply ?status= within owned rows and include the owner id in the cache key", async () => {
+    await repository.list({
+      page: 1,
+      limit: 10,
+      status: "DRAFT",
+      requesterId: "org-1",
+      requesterRole: "ORGANIZER",
+    });
+
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ organizerId: "org-1", status: "DRAFT" }),
+      }),
+    );
+    const cacheKey = getCachedEventList.mock.calls[0]![0] as Record<string, unknown>;
+    expect(cacheKey).toMatchObject({
+      requesterId: "org-1",
+      requesterRole: "ORGANIZER",
+      status: "DRAFT",
+    });
+    expect(cacheEventList).toHaveBeenCalledWith(cacheKey, expect.anything());
+  });
+
+  it("should use distinct cache keys per organizer (no cross-owner poisoning)", async () => {
+    await repository.list({
+      page: 1,
+      limit: 10,
+      requesterId: "org-1",
+      requesterRole: "ORGANIZER",
+    });
+    const keyA = getCachedEventList.mock.calls[0]![0] as Record<string, unknown>;
+
+    await repository.list({
+      page: 1,
+      limit: 10,
+      requesterId: "org-2",
+      requesterRole: "ORGANIZER",
+    });
+    const keyB = getCachedEventList.mock.calls[1]![0] as Record<string, unknown>;
+
+    expect(keyA).toMatchObject({ requesterId: "org-1" });
+    expect(keyB).toMatchObject({ requesterId: "org-2" });
+    expect(keyA).not.toEqual(keyB);
+  });
 });

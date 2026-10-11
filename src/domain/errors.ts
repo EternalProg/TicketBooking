@@ -33,6 +33,13 @@ export class CategoryError extends AppError {
   }
 }
 
+export class OrganizerError extends AppError {
+  constructor(message: string, statusCode: number, code?: string) {
+    super(message, statusCode, code);
+    this.name = "OrganizerError";
+  }
+}
+
 export class UnauthorizedError extends AppError {
   constructor(message: string, code?: string) {
     super(message, 401, code);

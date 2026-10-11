@@ -18,7 +18,7 @@ sequenceDiagram
     API ->> S: create(userId, eventId, quantity)
 
     alt подія не PUBLISHED
-        S -->> UI: 409 EVENT_NOT_PUBLISHED / EVENT_CANCELLED
+        S -->> UI: 409 EVENT_NOT_PUBLISHED / EVENT_CANCELLED / EVENT_SUSPENDED
     else подія в минулому
         S -->> UI: 409 BOOKING_EVENT_PAST
     else квитків менше за quantity

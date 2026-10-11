@@ -5,6 +5,9 @@ import type {
   CategoryResponse,
   BookingResponse,
   AdminBookingResponse,
+  OrganizerRequestStatus,
+  OrganizerRequestResponse,
+  OrganizerRequestDetailResponse,
   HealthStatus,
 } from "./responses.js";
 
@@ -45,6 +48,11 @@ export interface AuthServiceContract {
   }>;
 }
 
+export interface EventRequester {
+  userId: string;
+  role: Role;
+}
+
 export interface EventsServiceContract {
   list(params: {
     page: number;
@@ -60,23 +68,31 @@ export interface EventsServiceContract {
     sort?: "date" | "price" | "popularity" | "availability";
     order?: "asc" | "desc";
     isAdmin?: boolean;
+    requester?: EventRequester;
   }): Promise<{
     data: EventResponse[];
     pagination: { page: number; limit: number; total: number; totalPages: number };
   }>;
-  getById(id: string, isAdmin?: boolean): Promise<EventResponse | null>;
-  create(data: {
-    title: string;
-    description: string;
-    date: string;
-    location: string;
-    totalTickets: number;
-    price: number;
-    imageUrl?: string;
-    categoryId: string;
-    status?: EventStatus;
-    createdById: string;
-  }): Promise<EventResponse>;
+  getById(
+    id: string,
+    isAdmin?: boolean,
+    requesterId?: string,
+  ): Promise<EventResponse | null>;
+  create(
+    data: {
+      title: string;
+      description: string;
+      date: string;
+      location: string;
+      totalTickets: number;
+      price: number;
+      imageUrl?: string;
+      categoryId: string;
+      status?: EventStatus;
+      createdById: string;
+    },
+    auth?: EventRequester,
+  ): Promise<EventResponse>;
   update(
     id: string,
     data: {
@@ -90,8 +106,34 @@ export interface EventsServiceContract {
       categoryId?: string;
       status?: EventStatus;
     },
+    auth?: EventRequester,
   ): Promise<EventResponse | null>;
-  delete(id: string): Promise<boolean>;
+  suspend(id: string, reason: string): Promise<EventResponse | null>;
+  delete(id: string, auth?: EventRequester): Promise<boolean>;
+}
+
+export interface OrganizerServiceContract {
+  submit(userId: string, message?: string): Promise<OrganizerRequestResponse>;
+  myRequest(userId: string): Promise<OrganizerRequestResponse | null>;
+  list(params: {
+    page: number;
+    limit: number;
+    status?: OrganizerRequestStatus;
+  }): Promise<{
+    data: OrganizerRequestDetailResponse[];
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  }>;
+  review(
+    id: string,
+    decision: "approve" | "reject",
+    reason: string | undefined,
+    reviewerId: string,
+  ): Promise<OrganizerRequestResponse>;
+  demote(userId: string): Promise<{
+    userId: string;
+    role: "USER";
+    suspendedEvents: number;
+  }>;
 }
 
 export interface CategoriesServiceContract {
@@ -236,6 +278,7 @@ export interface AppDependencies {
   bookingsService: BookingsServiceContract;
   recommendationService: RecommendationServiceContract;
   adminService: AdminServiceContract;
+  organizerService: OrganizerServiceContract;
   tokenBlacklist: TokenBlacklist;
   healthService: HealthServiceContract;
 }

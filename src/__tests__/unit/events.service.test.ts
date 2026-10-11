@@ -240,6 +240,33 @@ describe("EventsService", () => {
       expect(events.listCalls[0]).toMatchObject({ isAdmin: true, status: "DRAFT" });
     });
 
+    it("should pass the organizer identity through for owner-scoped listing", async () => {
+      await service.list({
+        ...params,
+        requester: { userId: "org-1", role: "ORGANIZER" as const },
+      });
+      expect(events.listCalls[0]).toMatchObject({
+        isAdmin: false,
+        requesterId: "org-1",
+        requesterRole: "ORGANIZER",
+      });
+    });
+
+    it("should not set an owner scope for admin or user requesters", async () => {
+      await service.list({
+        ...params,
+        isAdmin: true,
+        requester: { userId: "admin-1", role: "ADMIN" as const },
+      });
+      expect(events.listCalls[0]).not.toHaveProperty("requesterId");
+
+      await service.list({
+        ...params,
+        requester: { userId: "user-1", role: "USER" as const },
+      });
+      expect(events.listCalls[1]).not.toHaveProperty("requesterId");
+    });
+
     it("should pass search and pagination through", async () => {
       await service.list({ ...params, search: "Test" });
       expect(events.listCalls[0]).toMatchObject({ search: "Test", page: 1, limit: 10 });

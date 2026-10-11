@@ -187,9 +187,86 @@ async function main() {
     },
   ];
 
+  // Base events are guarded by title (like the Phase-13 owned event below),
+  // so re-running the seed never duplicates them.
   for (const eventData of events) {
+    const existing = await prisma.event.findFirst({
+      where: { title: eventData.title },
+    });
+    if (existing) {
+      console.log(`Skipped event (already seeded): ${eventData.title}`);
+      continue;
+    }
     const event = await prisma.event.create({ data: eventData });
     console.log(`Created event: ${event.title} (₴${event.price}) [${eventData.status}]`);
+  }
+
+  // Phase 13 slice 2 demo: one ORGANIZER with an owned PUBLISHED event plus
+  // one PENDING organizer application from a second user. Users are upserted
+  // so re-running the seed never duplicates them; the event/request are
+  // created only when absent (checked by title / pending row).
+  const organizerPassword = await bcrypt.hash("organizer123", 12);
+  const organizer = await prisma.user.upsert({
+    where: { email: "organizer@example.com" },
+    update: {},
+    create: {
+      email: "organizer@example.com",
+      password: organizerPassword,
+      name: "Тестовий Організатор",
+      role: "ORGANIZER",
+    },
+  });
+
+  console.log(`Created organizer: ${organizer.email}`);
+
+  const applicantPassword = await bcrypt.hash("applicant123", 12);
+  const applicant = await prisma.user.upsert({
+    where: { email: "applicant@example.com" },
+    update: {},
+    create: {
+      email: "applicant@example.com",
+      password: applicantPassword,
+      name: "Майбутній Організатор",
+      role: "USER",
+    },
+  });
+
+  console.log(`Created applicant: ${applicant.email}`);
+
+  const ownedTitle = "Авторський вечір організатора";
+  const existingOwned = await prisma.event.findFirst({ where: { title: ownedTitle } });
+  if (!existingOwned) {
+    const owned = await prisma.event.create({
+      data: {
+        title: ownedTitle,
+        description:
+          "Демонстраційна подія власника-організатора: жива музика та спілкування",
+        date: new Date("2027-06-20T18:00:00Z"),
+        location: "Студентський хаб",
+        totalTickets: 80,
+        availableTickets: 80,
+        price: 120.0,
+        status: "PUBLISHED",
+        categoryId: categoryId("music"),
+        createdById: organizer.id,
+        organizerId: organizer.id,
+      },
+    });
+    console.log(`Created organizer event: ${owned.title} [PUBLISHED]`);
+  }
+
+  const existingPending = await prisma.organizerRequest.findFirst({
+    where: { userId: applicant.id, status: "PENDING" },
+  });
+  if (!existingPending) {
+    const pending = await prisma.organizerRequest.create({
+      data: {
+        userId: applicant.id,
+        status: "PENDING",
+        message: "Хочу організовувати студентські концерти та лекції",
+      },
+    });
+    console.log(`Created organizer request: ${pending.id} [PENDING]`);
   }
 
   console.log("Seeding complete!");

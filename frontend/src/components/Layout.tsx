@@ -92,6 +92,33 @@ export function Layout({ children }: { children: ReactNode }) {
                 >
                   Кабінет
                 </NavLink>
+                {user.role === "USER" ? (
+                  <NavLink
+                    to="/organizer"
+                    className={navClass}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Стати організатором
+                  </NavLink>
+                ) : null}
+                {user.role === "ORGANIZER" || user.role === "ADMIN" ? (
+                  <NavLink
+                    to="/organizer/events"
+                    className={navClass}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Мої події
+                  </NavLink>
+                ) : null}
+                {user.role === "ORGANIZER" ? (
+                  <NavLink
+                    to="/organizer"
+                    className={navClass}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Статус
+                  </NavLink>
+                ) : null}
                 {user.role === "ADMIN" ? (
                   <>
                     <NavLink
@@ -114,6 +141,13 @@ export function Layout({ children }: { children: ReactNode }) {
                       onClick={() => setMenuOpen(false)}
                     >
                       Категорії
+                    </NavLink>
+                    <NavLink
+                      to="/admin/requests"
+                      className={navClass}
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Заявки
                     </NavLink>
                   </>
                 ) : null}

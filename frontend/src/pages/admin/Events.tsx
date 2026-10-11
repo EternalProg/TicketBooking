@@ -22,6 +22,7 @@ import {
   updateEvent,
 } from "../../lib/admin.ts";
 import type { CreateEventBody, UpdateEventBody } from "../../lib/admin.ts";
+import { suspendEvent } from "../../lib/organizer.ts";
 
 const PAGE_LIMIT = 10;
 
@@ -29,18 +30,21 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "", label: "Усі статуси" },
   { value: "DRAFT", label: "Чернетки" },
   { value: "PUBLISHED", label: "Опубліковані" },
+  { value: "SUSPENDED", label: "Призупинені" },
   { value: "CANCELLED", label: "Скасовані" },
 ];
 
 const STATUS_LABELS: Record<EventStatus, string> = {
   DRAFT: "Чернетка",
   PUBLISHED: "Опубліковано",
+  SUSPENDED: "Призупинено",
   CANCELLED: "Скасовано",
 };
 
 function statusBadge(status: EventStatus) {
   if (status === "PUBLISHED") return <Badge tone="success">{STATUS_LABELS[status]}</Badge>;
   if (status === "CANCELLED") return <Badge tone="danger">{STATUS_LABELS[status]}</Badge>;
+  if (status === "SUSPENDED") return <Badge tone="gold">{STATUS_LABELS[status]}</Badge>;
   return <Badge tone="muted">{STATUS_LABELS[status]}</Badge>;
 }
 
@@ -189,7 +193,8 @@ function ConfirmActions({
   );
 }
 
-export function AdminEventsPage() {
+export function AdminEventsPage({ scope = "all" }: { scope?: "all" | "own" } = {}) {
+  const isOwnScope = scope === "own";
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [events, setEvents] = useState<EventItem[] | null>(null);
@@ -197,6 +202,7 @@ export function AdminEventsPage() {
   const [total, setTotal] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const [suspendReason, setSuspendReason] = useState("");
 
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
@@ -238,12 +244,17 @@ export function AdminEventsPage() {
     const status =
       params.statusFilter === "DRAFT" ||
       params.statusFilter === "PUBLISHED" ||
+      params.statusFilter === "SUSPENDED" ||
       params.statusFilter === "CANCELLED"
-        ? params.statusFilter
+        ? (params.statusFilter as EventStatus)
         : undefined;
     listEvents({ page: params.page, limit: PAGE_LIMIT, ...(status ? { status } : {}) })
       .then((res) => {
         if (cancelled) return;
+        // Owner scoping is server-side: with an ORGANIZER token the backend
+        // returns only owned rows in every status (`EventListFilter`
+        // organizerId scope), so the response is used as-is — including its
+        // pagination (no client-side narrowing, no total/pages mismatch).
         setEvents(res.data);
         setTotalPages(res.pagination.totalPages);
         setTotal(res.pagination.total);
@@ -263,6 +274,7 @@ export function AdminEventsPage() {
   function reload(): void {
     setEvents(null);
     setRowError(null);
+    setSuspendReason("");
     setRetryCount((c) => c + 1);
   }
 
@@ -365,6 +377,28 @@ export function AdminEventsPage() {
     }
   }
 
+  async function handleSuspend(event: EventItem): Promise<void> {
+    if (suspendReason.trim() === "") {
+      setRowError({
+        key: `${event.id}:suspend`,
+        message: "Для призупинення події потрібно вказати причину.",
+      });
+      return;
+    }
+    setActing(true);
+    setRowError(null);
+    try {
+      await suspendEvent(event.id, suspendReason.trim());
+      setConfirmKey(null);
+      setSuspendReason("");
+      reload();
+    } catch (err: unknown) {
+      setRowError({ key: `${event.id}:suspend`, message: toAdminEventMessage(err) });
+    } finally {
+      setActing(false);
+    }
+  }
+
   const isLoading = events === null && loadError === null;
   const activeCategories = (categories ?? []).filter((c) => c.isActive);
 
@@ -372,16 +406,19 @@ export function AdminEventsPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl">Керування подіями</h1>
+          <h1 className="font-display text-3xl">
+            {isOwnScope ? "Мої події" : "Керування подіями"}
+          </h1>
           <p className="mt-1 text-sm text-ivory-500">
-            Створення, редагування, публікація, скасування та видалення подій.
+            {isOwnScope
+              ? "Створення та керування власними подіями. Редагування призупиненої події повертає її в чернетки на повторну модерацію."
+              : "Створення, редагування, публікація, скасування, призупинення та видалення подій."}
           </p>
         </div>
         <Button type="button" onClick={openCreate}>
           Створити подію
         </Button>
       </div>
-
       <div className="max-w-xs">
         <Select
           label="Фільтр за статусом"
@@ -504,10 +541,13 @@ export function AdminEventsPage() {
                 name="status"
                 value={draft.status}
                 onChange={(e) => set("status", e.target.value as EventStatus)}
-                hint="Перехід: чернетка → опубліковано → скасовано."
+                hint="Перехід: чернетка → опубліковано → скасовано. Призупинення — окремою кнопкою «Зупинити» з причиною."
               >
                 <option value="DRAFT">Чернетка</option>
                 <option value="PUBLISHED">Опубліковано</option>
+                <option value="SUSPENDED" disabled={editing === null}>
+                  Призупинено (поточний стан модерації)
+                </option>
                 <option value="CANCELLED">Скасовано</option>
               </Select>
             </div>
@@ -588,7 +628,16 @@ export function AdminEventsPage() {
                   <tr key={event.id} className="border-b border-charcoal-800 bg-charcoal-900 last:border-0">
                     <td className="px-4 py-3 font-medium text-ivory-100">{event.title}</td>
                     <td className="px-4 py-3 text-ivory-300">{formatEventDate(event.date)}</td>
-                    <td className="px-4 py-3">{statusBadge(event.status)}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-col gap-1">
+                        {statusBadge(event.status)}
+                        {event.status === "SUSPENDED" && event.suspendReason ? (
+                          <span className="text-xs text-ivory-500">
+                            Причина: {event.suspendReason}
+                          </span>
+                        ) : null}
+                      </div>
+                    </td>
                     <td className="px-4 py-3 text-ivory-300">{event.category.name}</td>
                     <td className="px-4 py-3 text-gold-400">{formatPrice(event.price)}</td>
                     <td className="px-4 py-3 text-ivory-300">
@@ -612,7 +661,31 @@ export function AdminEventsPage() {
                               Опублікувати
                             </Button>
                           ) : null}
-                          {event.status !== "CANCELLED" ? (
+                          {event.status === "SUSPENDED" && !isOwnScope ? (
+                            <>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => {
+                                  setRowError(null);
+                                  setConfirmKey(`${event.id}:restore-publish`);
+                                }}
+                              >
+                                Відновити
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => {
+                                  setRowError(null);
+                                  setConfirmKey(`${event.id}:restore-draft`);
+                                }}
+                              >
+                                У чернетки
+                              </Button>
+                            </>
+                          ) : null}
+                          {event.status !== "CANCELLED" && event.status !== "SUSPENDED" ? (
                             <Button
                               type="button"
                               variant="ghost"
@@ -622,6 +695,20 @@ export function AdminEventsPage() {
                               }}
                             >
                               Скасувати
+                            </Button>
+                          ) : null}
+                          {!isOwnScope &&
+                          (event.status === "DRAFT" || event.status === "PUBLISHED") ? (
+                            <Button
+                              type="button"
+                              variant="danger"
+                              onClick={() => {
+                                setRowError(null);
+                                setSuspendReason("");
+                                setConfirmKey(`${event.id}:suspend`);
+                              }}
+                            >
+                              Зупинити
                             </Button>
                           ) : null}
                           <Button
@@ -644,6 +731,24 @@ export function AdminEventsPage() {
                             onDismiss={() => setConfirmKey(null)}
                           />
                         ) : null}
+                        {confirmKey === `${event.id}:restore-publish` ? (
+                          <ConfirmActions
+                            label={`Відновити «${event.title}» з призупинення в опубліковані? Причина модерації буде очищена.`}
+                            confirmLabel="Відновити"
+                            pending={acting}
+                            onConfirm={() => void handleLifecycle(event, "PUBLISHED")}
+                            onDismiss={() => setConfirmKey(null)}
+                          />
+                        ) : null}
+                        {confirmKey === `${event.id}:restore-draft` ? (
+                          <ConfirmActions
+                            label={`Повернути «${event.title}» у чернетки? Причина модерації буде очищена.`}
+                            confirmLabel="У чернетки"
+                            pending={acting}
+                            onConfirm={() => void handleLifecycle(event, "DRAFT")}
+                            onDismiss={() => setConfirmKey(null)}
+                          />
+                        ) : null}
                         {confirmKey === `${event.id}:cancel` ? (
                           <ConfirmActions
                             label={`Скасувати «${event.title}»? Бронювання на скасовану подію неможливі.`}
@@ -652,6 +757,49 @@ export function AdminEventsPage() {
                             onConfirm={() => void handleLifecycle(event, "CANCELLED")}
                             onDismiss={() => setConfirmKey(null)}
                           />
+                        ) : null}
+                        {confirmKey === `${event.id}:suspend` ? (
+                          <div className="flex flex-col gap-2 rounded-md border border-charcoal-600 bg-charcoal-800 p-2">
+                            <p className="text-xs text-ivory-300">
+                              Зупинити «{event.title}»? Подія зникне з публічного списку й
+                              стане недоступною для бронювання.
+                            </p>
+                            <label
+                              htmlFor={`suspend-reason-${event.id}`}
+                              className="text-xs font-medium text-ivory-300"
+                            >
+                              Причина (обовʼязково)
+                            </label>
+                            <input
+                              id={`suspend-reason-${event.id}`}
+                              name="suspendReason"
+                              value={suspendReason}
+                              onChange={(e) => setSuspendReason(e.target.value)}
+                              placeholder="Наприклад: порушення правил майданчика…"
+                              className="rounded-md border border-charcoal-600 bg-charcoal-900 px-3 py-2 text-sm text-ivory-100 placeholder:text-ivory-500 focus:border-gold-500 focus:outline-none focus:ring-2 focus:ring-gold-700"
+                            />
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                variant="danger"
+                                loading={acting}
+                                onClick={() => void handleSuspend(event)}
+                              >
+                                Зупинити
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                disabled={acting}
+                                onClick={() => {
+                                  setConfirmKey(null);
+                                  setSuspendReason("");
+                                }}
+                              >
+                                Залишити
+                              </Button>
+                            </div>
+                          </div>
                         ) : null}
                         {confirmKey === `${event.id}:delete` ? (
                           <ConfirmActions

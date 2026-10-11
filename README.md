@@ -4,11 +4,6 @@
 організатори створюють події й дивляться звіти, відвідувачі шукають події,
 бронюють квитки та отримують пояснювані персональні рекомендації.
 
-> **Мова:** українська — основна (інтерфейс, seed-дані, пояснення рекомендацій,
-> ця документація). Ідентифікатори в коді, коментарі та стабільні коди помилок
-> API — англійською.
-> **Жива довідка API:** Swagger за адресою `http://localhost:3000/docs`.
-
 ## Зміст
 
 1. [Проблема і предметна область](#проблема-і-предметна-область)
@@ -47,17 +42,31 @@
 | Роль | Можливості |
 |------|------------|
 | Гість | Перегляд і пошук опублікованих майбутніх подій, деталі події, реєстрація |
-| Користувач (`USER`) | Інтереси та ключові слова, бронювання/скасування, історія бронювань, рекомендації, профіль |
-| Адміністратор (`ADMIN`) | Створення/редагування/публікація/скасування/видалення подій, довідник категорій, звіти й статистика |
+| Користувач (`USER`) | Інтереси та ключові слова, бронювання/скасування, історія бронювань, рекомендації, профіль, заявка на роль організатора (`/organizer`) |
+| Організатор (`ORGANIZER`) | Створення/редагування/публікація/скасування власних подій (`/organizer/events`); призупинені події повертаються в чернетки редагуванням |
+| Адміністратор (`ADMIN`) | Усі події, довідник категорій, звіти й статистика, розгляд заявок (`/admin/requests`), призупинення подій, відкликання ролі |
 
-Окремої ролі організатора немає — RBAC з двох ролей простіше пояснювати.
+Роль у JWT фіксується під час входу: ново схвалений організатор має вийти й
+увійти знову, перш ніж `/organizer/events` стане доступним. Потік заявки:
+`POST /api/me/organizer-request` (USER, одна PENDING, 409
+`ORGANIZER_REQUEST_EXISTS`) → `GET /api/me/organizer-request` (власний статус)
+→ `PATCH /api/admin/organizer-requests/:id` (`approve|reject`, для відхилення
+причина обовʼязкова — 400 `ORGANIZER_REQUEST_REASON_REQUIRED`) → схвалення
+переводить у ORGANIZER; `POST /api/admin/organizers/:userId/demote` повертає в
+USER і призупиняє активні події власника з причиною «Роль організатора
+відкликано». Модерація подій: адмін зупиняє будь-яку нескасовану подію через
+`POST /api/events/:id/suspend` (`{ reason }`); призупинені невидимі публічно й
+не бронюються (409 `EVENT_SUSPENDED`); відновлює лише адмін
+(`SUSPENDED → PUBLISHED|DRAFT|CANCELLED`), а редагування організатором
+повертає її в `DRAFT` на повторну модерацію.
 
 ## Функціональні вимоги
 
 | ID | Вимога | Де реалізовано |
 |----|--------|----------------|
 | FR-1 | Гість реєструється; користувач/адмін входить, оновлює сесію, виходить, бачить профіль | `src/modules/auth/*`, `frontend/src/pages/Login.tsx`, `Register.tsx`, `Profile.tsx` |
-| FR-2 | Адмін створює, редагує, публікує, скасовує та видаляє придатні події | `src/modules/events/*`, `frontend/src/pages/admin/Events.tsx` |
+| FR-2 | Адмін створює, редагує, публікує, скасовує, призупиняє та видаляє придатні події; організатор — лише власні (чужа/платформна — 403 `EVENT_ORGANIZER_FORBIDDEN`) | `src/modules/events/*`, `frontend/src/pages/admin/Events.tsx`, `frontend/src/pages/organizer/Events.tsx` |
+| FR-10 | Користувач подає заявку на роль організатора; адмін схвалює/відхиляє (причина обовʼязкова) або відкликає роль; призупинені події модеруються окремо | `src/modules/organizers/*`, `frontend/src/pages/BecomeOrganizer.tsx`, `frontend/src/pages/admin/Requests.tsx` |
 | FR-3 | Усі бачать список опублікованих майбутніх подій і деталі події | `src/modules/events/*`, `frontend/src/pages/Events.tsx`, `EventDetail.tsx` |
 | FR-4 | Пошук за текстом; фільтри за категорією, датами, ціною, наявністю; сортування за датою, ціною, популярністю, наявністю; пагінація | `src/modules/events/events.schema.ts`, `frontend/src/pages/Events.tsx` |
 | FR-5 | Автентифікований користувач бронює доступну майбутню опубліковану подію один раз, у межах місткості | `src/modules/bookings/*`, `frontend/src/pages/EventDetail.tsx` |
@@ -110,14 +119,17 @@ flowchart LR
   `src/domain/*` (бронювання, звіти, рекомендації). Детерміновані й покриті
   юніт-тестами.
 - **Дані** — `src/repositories/*` (єдиний шар доступу до Prisma/MySQL),
-  `prisma/schema.prisma` (User, Category, Event, UserInterest, Booking;
-  енуми Role, EventStatus, BookingStatus).
+  `prisma/schema.prisma` (User, Category, Event, UserInterest, Booking,
+  OrganizerRequest; енуми Role `USER|ORGANIZER|ADMIN`, EventStatus
+  `DRAFT|PUBLISHED|CANCELLED|SUSPENDED`, BookingStatus, OrganizerRequestStatus).
 
-Життєвий цикл події: `DRAFT → PUBLISHED → CANCELLED`
-(`src/modules/events/events.service.ts`). Чернетки невидимі публічно;
-скасовані/минулі не бронюються. Видалення події з бронюваннями — контрольований
-`409 EVENT_HAS_BOOKINGS`. Категорія, повʼязана з подіями чи інтересами, не
-видаляється (`409 CATEGORY_IN_USE`) — лише деактивується.
+Життєвий цикл події: `DRAFT → PUBLISHED|CANCELLED|SUSPENDED`,
+`PUBLISHED → CANCELLED|SUSPENDED`, `SUSPENDED → PUBLISHED|DRAFT|CANCELLED`
+(`src/modules/events/events.service.ts:12-17`). Чернетки й призупинені
+невидимі публічно; скасовані/минулі/призупинені не бронюються. Видалення
+події з бронюваннями — контрольований `409 EVENT_HAS_BOOKINGS`. Категорія,
+повʼязана з подіями чи інтересами, не видаляється (`409 CATEGORY_IN_USE`) —
+лише деактивується.
 
 ## API та коди помилок
 
@@ -133,11 +145,17 @@ flowchart LR
 | `POST /api/auth/refresh` | токен | `{ refreshToken }` → `{ accessToken }` без ротації |
 | `POST /api/auth/logout` | користувач | відкликання access-токена (blacklist) |
 | `GET /api/auth/me` | користувач | профіль |
-| `GET /api/events` | усі | список: `page/limit/category/search/dateFrom/dateTo/status/minPrice/maxPrice/availability/sort/order`; публічно — лише майбутні опубліковані |
-| `GET /api/events/:id` | усі | деталі (неопубліковані — лише адмін) |
-| `POST /api/events` | ADMIN | створення (201) |
-| `PUT /api/events/:id` | ADMIN | поля, категорія або статус життєвого циклу (200) |
-| `DELETE /api/events/:id` | ADMIN | видалення (200 `{ message }`; 409 якщо є бронювання) |
+| `GET /api/events` | усі | список: `page/limit/category/search/dateFrom/dateTo/status/minPrice/maxPrice/availability/sort/order`; публічно — лише майбутні опубліковані; ORGANIZER — лише власні в усіх статусах (`?status=` — у межах власних) |
+| `GET /api/events/:id` | усі | деталі (неопубліковані — адмін і власник-організатор) |
+| `POST /api/events` | ADMIN, ORGANIZER | створення (201; організатор — власні, `organizerId=self`) |
+| `PUT /api/events/:id` | ADMIN, ORGANIZER | поля, категорія або статус життєвого циклу (200; організатор — лише власні; явний перехід із SUSPENDED — лише адмін) |
+| `POST /api/events/:id/suspend` | ADMIN | призупинення з `{ reason }` (200; приховує з публічного списку) |
+| `DELETE /api/events/:id` | ADMIN, ORGANIZER | видалення (200 `{ message }`; 409 якщо є бронювання; організатор — лише власні) |
+| `POST /api/me/organizer-request` | USER | заявка на роль організатора (201 `{ message? }`) |
+| `GET /api/me/organizer-request` | користувач | власний статус заявки (404 якщо не подавав) |
+| `GET /api/admin/organizer-requests` | ADMIN | список заявок (`?page&limit&status`) з користувачем і пагінацією |
+| `PATCH /api/admin/organizer-requests/:id` | ADMIN | `{ decision: approve\|reject, reason? }` (схвалення → ORGANIZER, потрібен повторний вхід) |
+| `POST /api/admin/organizers/:userId/demote` | ADMIN | відкликання ролі → USER (200 `{ userId, role, suspendedEvents }`) |
 | `GET /api/categories` | усі | публічно — лише активні; адмін бачить усі |
 | `POST /api/categories` | ADMIN | створення (slug незмінний, 201) |
 | `PATCH /api/categories/:id` | ADMIN | перейменування / активація-деактивація |
@@ -167,9 +185,17 @@ flowchart LR
 | `REPORT_DATE_INVALID` / `REPORT_DATE_RANGE_INVALID` | 400 | погана дата / `dateFrom` пізніше `dateTo` |
 | `CATEGORY_INVALID` | 400/404 | невідома або неактивна категорія (події, інтереси, фільтри) |
 | `EVENT_PUBLISH_PAST` | 409 | публікація події з датою в минулому |
-| `EVENT_STATUS_TRANSITION_INVALID` | 409 | недопустимий перехід статусу |
+| `EVENT_STATUS_TRANSITION_INVALID` | 409 | недопустимий перехід статусу (зокрема явний вихід організатора із SUSPENDED) |
 | `EVENT_CAPACITY_BELOW_SOLD` | 409 | `totalTickets` нижче вже проданих |
 | `EVENT_HAS_BOOKINGS` | 409 | видалення події з бронюваннями |
+| `EVENT_SUSPENDED` | 409 | бронювання призупиненої події |
+| `EVENT_ORGANIZER_FORBIDDEN` | 403 | організатор чіпає чужу або платформну подію |
+| `ORGANIZER_REQUEST_EXISTS` | 409 | повторна PENDING-заявка |
+| `ORGANIZER_REQUEST_ROLE_INVALID` | 403 | заявку подає не-USER |
+| `ORGANIZER_REQUEST_NOT_FOUND` | 404 | статусу/заявки немає |
+| `ORGANIZER_REQUEST_NOT_PENDING` | 409 | повторний розгляд вирішеної заявки |
+| `ORGANIZER_REQUEST_REASON_REQUIRED` | 400 | відхилення без причини |
+| `USER_NOT_ORGANIZER` | 409 | відкликання ролі в не-організатора |
 | `EVENT_NOT_PUBLISHED` / `EVENT_CANCELLED` | 409 | бронювання чернетки / скасованої події |
 | `BOOKING_EVENT_PAST` | 409 | бронювання минулої події |
 | `BOOKING_CANCEL_WINDOW_CLOSED` | 409 | скасування менш ніж за 24 год до події |
@@ -218,10 +244,10 @@ score = 0.35·interest + 0.20·history + 0.15·text
 
 Джерела — Mermaid у `docs/uml/` (імена сутностей, ендпоїнти й коди звірено з кодом):
 
-- [Прецеденти](docs/uml/use-case.md) — актори Гість/USER/ADMIN, покриття FR-1–FR-9.
-- [Класи](docs/uml/class.md) — User, Category, Event, UserInterest, Booking + енуми.
+- [Прецеденти](docs/uml/use-case.md) — актори Гість/USER/ORGANIZER/ADMIN, покриття FR-1–FR-10.
+- [Класи](docs/uml/class.md) — User, Category, Event, UserInterest, Booking, OrganizerRequest + енуми.
 - [Послідовність бронювання](docs/uml/sequence-booking.md) — транзакція `FOR UPDATE`, observer/кеш, гілки дубліката й 24-годинного вікна.
-- [Діяльність](docs/uml/activity.md) — скасування з 24-годинним вікном і політика деактивації категорій.
+- [Діяльність](docs/uml/activity.md) — скасування з 24-годинним вікном, політика деактивації категорій і гілка модерації організаторів/SUSPENDED.
 
 ## Локальний запуск
 
@@ -353,11 +379,15 @@ e2e-тести фронтенда, rate-limit за IP для логіна, ба�
 ## English summary
 
 UniTicketBooking is a Ukrainian-first web system for public-event ticketing:
-role-based auth (JWT), admin event lifecycle (`DRAFT → PUBLISHED → CANCELLED`)
-and category directory (deactivation instead of deletion), transactional booking
-with a 24-hour cancellation cutoff, on-screen admin reports (occupancy,
-popularity, monthly activity, demand bands), and explainable weighted
-recommendations (`0.35/0.20/0.15/0.15/0.10/0.05`, popularity cold start).
+role-based auth (JWT, roles `USER|ORGANIZER|ADMIN`), event lifecycle
+(`DRAFT|PUBLISHED|SUSPENDED|CANCELLED`) with organizer self-service
+(`/organizer/events`) and admin moderation (suspend/restore, application review
+at `/admin/requests`, demote with event suspension; approved organizers must
+re-login), category directory (deactivation instead of deletion),
+transactional booking with a 24-hour cancellation cutoff, on-screen admin
+reports (occupancy, popularity, monthly activity, demand bands), and
+explainable weighted recommendations (`0.35/0.20/0.15/0.15/0.10/0.05`,
+popularity cold start).
 Stack: Fastify 5 + Prisma 7 + MySQL 8 + Redis 7 backend, React 19 + Tailwind v4
 frontend, full Docker Compose setup. Tests: 282 unit tests (~93% line
 coverage) + CI integration suite; live API reference at `/docs`.

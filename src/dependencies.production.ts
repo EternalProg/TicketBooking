@@ -10,9 +10,11 @@ import { EventsService } from "./modules/events/events.service.js";
 import { CategoriesService } from "./modules/categories/categories.service.js";
 import { BookingsService } from "./modules/bookings/bookings.service.js";
 import { AdminService } from "./modules/admin/admin.service.js";
+import { OrganizerService } from "./modules/organizers/organizer.service.js";
 import { PrismaUserRepository } from "./repositories/user.repository.js";
 import { PrismaEventRepository } from "./repositories/event.repository.js";
 import { PrismaBookingRepository } from "./repositories/booking.repository.js";
+import { PrismaOrganizerRequestRepository } from "./repositories/organizer-request.repository.js";
 import { PrismaCategoryRepository } from "./repositories/category.repository.js";
 import { PrismaInterestRepository } from "./repositories/interest.repository.js";
 import { PrismaReportRepository } from "./repositories/report.repository.js";
@@ -75,6 +77,7 @@ export function createProductionDependencies(): AppDependencies {
   const userRepository = new PrismaUserRepository();
   const eventRepository = new PrismaEventRepository();
   const bookingRepository = new PrismaBookingRepository();
+  const organizerRequestRepository = new PrismaOrganizerRequestRepository();
   const categoryRepository = new PrismaCategoryRepository();
   const interestRepository = new PrismaInterestRepository();
   const reportRepository = new PrismaReportRepository();
@@ -91,6 +94,7 @@ export function createProductionDependencies(): AppDependencies {
       bookingRepository,
     ),
     adminService: new AdminService(reportRepository),
+    organizerService: new OrganizerService(organizerRequestRepository, observer),
     tokenBlacklist,
     healthService: new ProductionHealthService(),
   };

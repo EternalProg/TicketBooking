@@ -10,6 +10,7 @@ datasource db {
 enum Role {
   USER
   ADMIN
+  ORGANIZER
 }
 
 enum BookingStatus {
@@ -21,20 +22,30 @@ enum EventStatus {
   DRAFT
   PUBLISHED
   CANCELLED
+  SUSPENDED
+}
+
+enum OrganizerRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 model User {
-  id                 String         @id @default(uuid())
-  email              String         @unique
+  id                 String             @id @default(uuid())
+  email              String             @unique
   password           String
   name               String
-  role               Role           @default(USER)
-  preferenceKeywords String?        @db.VarChar(500)
+  role               Role               @default(USER)
+  preferenceKeywords String?            @db.VarChar(500)
   bookings           Booking[]
-  events             Event[]
+  events             Event[]            @relation("EventCreator")
+  organizedEvents    Event[]            @relation("EventOrganizer")
   interests          UserInterest[]
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
+  organizerRequests  OrganizerRequest[] @relation("RequestApplicant")
+  reviewedRequests   OrganizerRequest[] @relation("RequestReviewer")
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 }
 
 model Category {
@@ -59,10 +70,13 @@ model Event {
   price            Decimal     @db.Decimal(10, 2)
   imageUrl         String?
   status           EventStatus @default(DRAFT)
+  suspendReason    String?     @db.VarChar(500)
   category         Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   categoryId       String
-  createdBy        User        @relation(fields: [createdById], references: [id])
+  createdBy        User        @relation("EventCreator", fields: [createdById], references: [id])
   createdById      String
+  organizer        User?       @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: SetNull)
+  organizerId      String?
   bookings         Booking[]
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
@@ -71,6 +85,7 @@ model Event {
   @@index([date])
   @@index([categoryId])
   @@index([status, date])
+  @@index([organizerId])
 }
 
 model UserInterest {
@@ -83,6 +98,23 @@ model UserInterest {
 
   @@unique([userId, categoryId])
   @@index([userId])
+}
+
+model OrganizerRequest {
+  id         String                 @id @default(uuid())
+  user       User                   @relation("RequestApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  status     OrganizerRequestStatus @default(PENDING)
+  message    String?                @db.VarChar(500)
+  reason     String?                @db.VarChar(500)
+  reviewer   User?                  @relation("RequestReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime               @default(now())
+  decidedAt  DateTime?
+
+  @@index([userId])
+  @@index([status])
 }
 
 model Booking {

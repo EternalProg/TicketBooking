@@ -265,6 +265,8 @@ function makeEventResponse(overrides: Partial<EventResponse> = {}): EventRespons
     price: 50,
     imageUrl: null,
     status: "PUBLISHED",
+    suspendReason: null,
+    organizerId: null,
     category: { id: "cat-music", name: "Музика", slug: "music" },
     createdBy: { id: "admin-1", name: "Admin" },
     createdAt: new Date("2026-01-01T00:00:00Z").toISOString(),

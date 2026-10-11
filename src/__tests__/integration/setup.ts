@@ -47,6 +47,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await prisma.booking.deleteMany();
   await prisma.userInterest.deleteMany();
+  await prisma.organizerRequest.deleteMany();
   await prisma.event.deleteMany();
   await prisma.category.deleteMany();
   await prisma.user.deleteMany();

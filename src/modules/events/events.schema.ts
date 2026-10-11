@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const eventStatusSchema = z.enum(["DRAFT", "PUBLISHED", "CANCELLED"]);
+export const eventStatusSchema = z.enum(["DRAFT", "PUBLISHED", "CANCELLED", "SUSPENDED"]);
 
 export const eventCategorySchema = z.object({
   id: z.string(),
@@ -31,6 +31,8 @@ export const createEventResponseSchema = z.object({
   price: z.number(),
   imageUrl: z.string().nullable(),
   status: eventStatusSchema,
+  suspendReason: z.string().nullable(),
+  organizerId: z.string().nullable(),
   category: eventCategorySchema,
   createdBy: z.object({
     id: z.string(),
@@ -64,6 +66,8 @@ export const eventResponseSchema = z.object({
   price: z.number(),
   imageUrl: z.string().nullable(),
   status: eventStatusSchema,
+  suspendReason: z.string().nullable(),
+  organizerId: z.string().nullable(),
   category: eventCategorySchema,
   createdBy: z.object({
     id: z.string(),
@@ -126,4 +130,12 @@ export const eventListResponseSchema = z.object({
 
 export const eventIdParamSchema = z.object({
   id: z.string(),
+});
+
+export const suspendEventBodySchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Причина призупинення обов'язкова")
+    .max(500, "Причина призупинення має містити не більше 500 символів"),
 });
