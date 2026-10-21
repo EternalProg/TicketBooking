@@ -16,7 +16,7 @@ services:
       - "3307:3306"
 
   redis:
-    image: redis:7.4-alpine
+    image: redis:7-alpine
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       timeout: 5s

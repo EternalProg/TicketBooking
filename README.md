@@ -302,7 +302,7 @@ docker compose up mysql redis -d # лише інфраструктура для 
 |--------|-------|-------------------------|
 | `api` | збірка з `Dockerfile` (Node 22) | `3000 → 3000` |
 | `mysql` | `mysql:8.4` | `3307 → 3306` |
-| `redis` | `redis:7.4-alpine` | `6380 → 6379` |
+| `redis` | `redis:7-alpine` | `6380 → 6379` |
 | `frontend` | збірка з `frontend/Dockerfile` (Node 22 → `nginx:alpine`) | `5173 → 5173` |
 
 API в Docker виконує `prisma migrate deploy` перед стартом; дані MySQL живуть
