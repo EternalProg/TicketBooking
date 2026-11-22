@@ -12,11 +12,13 @@ export async function registerRateLimit(app: FastifyInstance): Promise<void> {
       return request.ip;
     },
     errorResponseBuilder: (_request, context) => {
-      return {
-        statusCode: 429,
-        error: "Too Many Requests",
-        message: `Rate limit exceeded. Try again in ${context.after}`,
-      };
+      return Object.assign(
+        new Error(`Rate limit exceeded. Try again in ${context.after}`),
+        {
+          statusCode: 429,
+          code: "RATE_LIMIT_EXCEEDED",
+        },
+      );
     },
   });
 }
