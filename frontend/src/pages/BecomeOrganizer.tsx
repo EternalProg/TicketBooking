@@ -50,8 +50,23 @@ export function BecomeOrganizerPage() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    getMyOrganizerRequest()
+      .then((data) => {
+        if (!cancelled) setRequest(data);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.rawCode === "ORGANIZER_REQUEST_NOT_FOUND") {
+          setRequest(null);
+          return;
+        }
+        setLoadError(toOrganizerRequestMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // An approved request changes the role on the server; renew the session so
   // the organizer pages open without logging out and in again.

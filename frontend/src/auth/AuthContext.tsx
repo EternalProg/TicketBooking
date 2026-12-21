@@ -135,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// oxlint-disable-next-line react/only-export-components
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within <AuthProvider>");
@@ -142,6 +143,7 @@ export function useAuth(): AuthContextValue {
 }
 
 /** Ukrainian message for any thrown value (ApiError-aware). */
+// oxlint-disable-next-line react/only-export-components
 export function toUserMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   return "Сталася неочікувана помилка. Спробуйте пізніше.";
