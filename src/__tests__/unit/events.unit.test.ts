@@ -501,6 +501,17 @@ describe("Events — POST /api/events (admin)", () => {
     expect(response.statusCode).toBe(403);
   });
 
+  it("should check the role before validating the body (403, not 400)", async () => {
+    const token = await getAccessToken(app);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/events",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { title: "Hack" },
+    });
+    expect(response.statusCode).toBe(403);
+  });
+
   it("should reject unauthenticated request with 401", async () => {
     const response = await app.inject({
       method: "POST",

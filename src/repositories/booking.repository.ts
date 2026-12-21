@@ -29,6 +29,27 @@ export interface ConfirmedBookingHistoryItem {
   description: string;
 }
 
+export interface LockedEventRow {
+  id: string;
+  availableTickets: number;
+  price: string;
+  date: Date;
+  status: string;
+}
+
+// Reads the event row with a write lock inside the booking transaction, so
+// concurrent bookings of the same event are serialized (no overselling).
+export async function lockEventForBooking(
+  tx: PrismaTransactionClient,
+  eventId: string,
+): Promise<LockedEventRow | undefined> {
+  const [event] = await tx.$queryRawUnsafe<LockedEventRow[]>(
+    "SELECT id, availableTickets, price, date, status FROM Event WHERE id = ? FOR UPDATE",
+    eventId,
+  );
+  return event;
+}
+
 export interface BookingRepository {
   transaction<T>(fn: (tx: PrismaTransactionClient) => Promise<T>): Promise<T>;
   findByUserPage(userId: string, skip: number, take: number): Promise<BookingWithEvent[]>;

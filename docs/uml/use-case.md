@@ -85,7 +85,7 @@ flowchart TB
     UC_Cancel -. "409 BOOKING_CANCEL_WINDOW_CLOSED,<br/>якщо до події менше 24 год" .-> UC_Cancel
     UC_EventCRUD -. "409 EVENT_HAS_BOOKINGS,<br/>якщо є бронювання" .-> UC_EventCRUD
     UC_CatCRUD -. "деактивація замість видалення;<br/>409 CATEGORY_IN_USE" .-> UC_CatCRUD
-    UC_Apply -. "409 ORGANIZER_REQUEST_EXISTS;<br/>роль у JWT — потрібен повторний вхід" .-> UC_Apply
+    UC_Apply -. "409 ORGANIZER_REQUEST_EXISTS;<br/>роль оновлюється через refresh токена" .-> UC_Apply
     UC_OwnEvents -. "403 EVENT_ORGANIZER_FORBIDDEN (чужа);<br/>правка SUSPENDED → auto-DRAFT" .-> UC_OwnEvents
     UC_Moderate -. "SUSPENDED невидима публічно;<br/>409 EVENT_SUSPENDED при бронюванні" .-> UC_Moderate
 ```

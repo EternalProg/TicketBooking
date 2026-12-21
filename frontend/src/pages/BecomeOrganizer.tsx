@@ -27,7 +27,7 @@ function statusBadge(status: OrganizerRequest["status"]) {
 }
 
 export function BecomeOrganizerPage() {
-  const { user } = useAuth();
+  const { user, refreshProfile } = useAuth();
   const [request, setRequest] = useState<OrganizerRequest | null | undefined>(undefined);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -50,8 +50,33 @@ export function BecomeOrganizerPage() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    getMyOrganizerRequest()
+      .then((data) => {
+        if (!cancelled) setRequest(data);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.rawCode === "ORGANIZER_REQUEST_NOT_FOUND") {
+          setRequest(null);
+          return;
+        }
+        setLoadError(toOrganizerRequestMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // An approved request changes the role on the server; renew the session so
+  // the organizer pages open without logging out and in again.
+  const approved = request?.status === "APPROVED";
+  const staleRole = user?.role === "USER";
+  useEffect(() => {
+    if (approved && staleRole) {
+      void refreshProfile().catch(() => undefined);
+    }
+  }, [approved, staleRole, refreshProfile]);
 
   async function handleSubmit(e: FormEvent): Promise<void> {
     e.preventDefault();
@@ -155,12 +180,11 @@ export function BecomeOrganizerPage() {
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-2">{statusBadge(request.status)}</div>
             <p className="text-sm text-ivory-300">
-              Вітаємо! Вам надано роль організатора. Роль у токені оновлюється під час
-              входу, тому <strong>вийдіть і увійдіть знову</strong>, щоб отримати
-              доступ до керування подіями.
+              Вітаємо! Вам надано роль організатора, сесію оновлено автоматично.
             </p>
             <p className="text-sm text-ivory-300">
-              Після повторного входу відкрийте <GoldLink to="/organizer/events">«Мої події»</GoldLink>.
+              Тепер ви можете керувати подіями в розділі{" "}
+              <GoldLink to="/organizer/events">«Мої події»</GoldLink>.
             </p>
             {request.reason ? (
               <p className="text-sm text-ivory-500">Коментар адміністратора: {request.reason}</p>

@@ -201,6 +201,272 @@ async function main() {
     console.log(`Created event: ${event.title} (₴${event.price}) [${eventData.status}]`);
   }
 
+  // Extra public demo catalogue: dates are relative to seed time so every
+  // sample remains upcoming when the database is freshly initialized.
+  const demoEvents = [
+    {
+      title: "Акустичний вечір: Голоси міста",
+      description:
+        "Камерний концерт молодих українських виконавців та авторських пісень.",
+      daysFromNow: 5,
+      location: "Київ · Будинок звукозапису",
+      totalTickets: 90,
+      price: 220,
+      categorySlug: "music",
+    },
+    {
+      title: "Симфонічний концерт при свічках",
+      description:
+        "Відомі мелодії українських композиторів у виконанні камерного оркестру.",
+      daysFromNow: 12,
+      location: "Львів · Органний зал",
+      totalTickets: 160,
+      price: 480,
+      categorySlug: "music",
+    },
+    {
+      title: "Імпровізаційна вистава «Тут і зараз»",
+      description:
+        "Інтерактивний театральний вечір, де сюжет створюється разом із глядачами.",
+      daysFromNow: 8,
+      location: "Одеса · Мала сцена театру",
+      totalTickets: 70,
+      price: 300,
+      categorySlug: "theatre",
+    },
+    {
+      title: "Лялькова вистава для всієї родини",
+      description: "Добра казкова історія з музикою та майстер-класом після показу.",
+      daysFromNow: 19,
+      location: "Київ · Театр на Подолі",
+      totalTickets: 110,
+      price: 180,
+      categorySlug: "theatre",
+    },
+    {
+      title: "Майстерня кераміки: форма і фактура",
+      description: "Практичне заняття з гончарства для початківців; матеріали включено.",
+      daysFromNow: 7,
+      location: "Чернівці · Артпростір «Штрих»",
+      totalTickets: 24,
+      price: 650,
+      categorySlug: "art",
+    },
+    {
+      title: "Відкриття виставки «Місто всередині»",
+      description:
+        "Живопис і фотографія про пам'ять, архітектуру та щоденне життя міста.",
+      daysFromNow: 16,
+      location: "Харків · Галерея «ЄрміловЦентр»",
+      totalTickets: 130,
+      price: 0,
+      categorySlug: "art",
+    },
+    {
+      title: "Наукове шоу: фізика навколо нас",
+      description:
+        "Яскраві безпечні експерименти та пояснення явищ, які трапляються щодня.",
+      daysFromNow: 6,
+      location: "Дніпро · Планетарій",
+      totalTickets: 180,
+      price: 150,
+      categorySlug: "science",
+    },
+    {
+      title: "Лекція-дискусія про штучний інтелект",
+      description:
+        "Як змінюються професії, творчість і освіта в добу генеративних моделей.",
+      daysFromNow: 23,
+      location: "Київ · Інноваційний парк",
+      totalTickets: 200,
+      price: 250,
+      categorySlug: "science",
+    },
+    {
+      title: "Забіг на світанку вздовж Дніпра",
+      description: "Відкрите тренування на 3 та 5 кілометрів із розминкою від тренера.",
+      daysFromNow: 4,
+      location: "Київ · Труханів острів",
+      totalTickets: 300,
+      price: 100,
+      categorySlug: "sport",
+    },
+    {
+      title: "Турнір із настільного тенісу",
+      description:
+        "Аматорські змагання для різного рівня підготовки з окремою юнацькою сіткою.",
+      daysFromNow: 21,
+      location: "Вінниця · Спортивний комплекс «Нокаут»",
+      totalTickets: 64,
+      price: 200,
+      categorySlug: "sport",
+    },
+    {
+      title: "Українська анімація: вечір короткого метра",
+      description: "Добірка нових анімаційних робіт і розмова з режисерами після показу.",
+      daysFromNow: 10,
+      location: "Львів · Кіноцентр «Горіховий»",
+      totalTickets: 100,
+      price: 140,
+      categorySlug: "cinema",
+    },
+    {
+      title: "Кіноклуб: класика на великому екрані",
+      description:
+        "Спільний перегляд української кінокласики з коротким вступом кінознавця.",
+      daysFromNow: 28,
+      location: "Полтава · Культурний центр",
+      totalTickets: 85,
+      price: 90,
+      categorySlug: "cinema",
+    },
+    {
+      title: "Форум міських ініціатив та громад",
+      description: "Практичні кейси, нетворкінг і дискусії про комфортні та сталі міста.",
+      daysFromNow: 15,
+      location: "Івано-Франківськ · Промприлад",
+      totalTickets: 240,
+      price: 700,
+      categorySlug: "conferences",
+    },
+    {
+      title: "Конференція розробників: код і продукт",
+      description:
+        "Доповіді українських інженерів про архітектуру, тестування та продуктові рішення.",
+      daysFromNow: 35,
+      location: "Київ · Unit.City",
+      totalTickets: 350,
+      price: 1200,
+      categorySlug: "conferences",
+    },
+    {
+      title: "Фестиваль локальної кухні «Смак регіону»",
+      description:
+        "Страви від локальних кухарів, фермерський ярмарок і жива музика просто неба.",
+      daysFromNow: 13,
+      location: "Ужгород · Боздоський парк",
+      totalTickets: 600,
+      price: 80,
+      categorySlug: "festivals",
+    },
+    {
+      title: "Весняний книжковий фестиваль",
+      description:
+        "Зустрічі з авторами, презентації новинок та простір для незалежних видавців.",
+      daysFromNow: 31,
+      location: "Львів · Палац мистецтв",
+      totalTickets: 500,
+      price: 0,
+      categorySlug: "festivals",
+    },
+    {
+      title: "Вечір настільних ігор для новачків",
+      description:
+        "Ведучі пояснять правила, а гості зможуть обрати гру за настроєм і компанією.",
+      daysFromNow: 9,
+      location: "Тернопіль · Кав'ярня «Коло»",
+      totalTickets: 48,
+      price: 120,
+      categorySlug: "other",
+    },
+    {
+      title: "Майстер-клас з української фотографії",
+      description:
+        "Прогулянка з фотографом і практичні поради з композиції та роботи зі світлом.",
+      daysFromNow: 18,
+      location: "Черкаси · Долина троянд",
+      totalTickets: 30,
+      price: 400,
+      categorySlug: "art",
+    },
+    {
+      title: "Йога та дихальні практики в парку",
+      description:
+        "Заняття просто неба для початківців; візьміть килимок і зручний одяг.",
+      daysFromNow: 11,
+      location: "Запоріжжя · Центральний парк",
+      totalTickets: 40,
+      price: 180,
+      categorySlug: "sport",
+    },
+    {
+      title: "Публічна розмова: музика і пам'ять",
+      description:
+        "Музиканти та дослідники обговорять, як пісні зберігають історії поколінь.",
+      daysFromNow: 26,
+      location: "Київ · Книгарня «Сенс»",
+      totalTickets: 75,
+      price: 0,
+      categorySlug: "music",
+    },
+    {
+      title: "Дитячий день науки: лабораторія винахідників",
+      description:
+        "Серія коротких дослідів для дітей віком від 7 років у супроводі дорослих.",
+      daysFromNow: 24,
+      location: "Рівне · Музей науки",
+      totalTickets: 90,
+      price: 220,
+      categorySlug: "science",
+    },
+    {
+      title: "Фестиваль вуличного театру",
+      description:
+        "Вистави, пантоміма та інтерактивні перформанси на відкритих майданчиках.",
+      daysFromNow: 42,
+      location: "Луцьк · Замкова площа",
+      totalTickets: 400,
+      price: 50,
+      categorySlug: "theatre",
+    },
+    {
+      title: "Велопрогулянка історичними вулицями",
+      description:
+        "Неспішний маршрут із зупинками біля архітектурних пам'яток і кав'ярень.",
+      daysFromNow: 33,
+      location: "Кам'янець-Подільський · Старе місто",
+      totalTickets: 35,
+      price: 280,
+      categorySlug: "sport",
+    },
+    {
+      title: "Фестиваль коротких лекцій «Ідеї за 15 хвилин»",
+      description:
+        "Десять спікерів просто й цікаво розкажуть про культуру, технології та місто.",
+      daysFromNow: 48,
+      location: "Хмельницький · Молодіжний центр",
+      totalTickets: 150,
+      price: 170,
+      categorySlug: "conferences",
+    },
+  ] as const;
+
+  const demoBase = new Date();
+  for (const eventData of demoEvents) {
+    const existing = await prisma.event.findFirst({
+      where: { title: eventData.title },
+    });
+    if (existing) {
+      console.log(`Skipped demo event (already seeded): ${eventData.title}`);
+      continue;
+    }
+    const event = await prisma.event.create({
+      data: {
+        title: eventData.title,
+        description: eventData.description,
+        date: new Date(demoBase.getTime() + eventData.daysFromNow * 86_400_000),
+        location: eventData.location,
+        totalTickets: eventData.totalTickets,
+        availableTickets: eventData.totalTickets,
+        price: eventData.price,
+        status: "PUBLISHED",
+        categoryId: categoryId(eventData.categorySlug),
+        createdById: admin.id,
+      },
+    });
+    console.log(`Created demo event: ${event.title} (₴${event.price})`);
+  }
+
   // Phase 13 slice 2 demo: one ORGANIZER with an owned PUBLISHED event plus
   // one PENDING organizer application from a second user. Users are upserted
   // so re-running the seed never duplicates them; the event/request are

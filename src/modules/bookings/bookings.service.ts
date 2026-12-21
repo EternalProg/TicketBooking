@@ -4,6 +4,7 @@ import type {
   BookingRepository,
   BookingWithEvent,
 } from "../../repositories/booking.repository.js";
+import { lockEventForBooking } from "../../repositories/booking.repository.js";
 import type { EventNotifier } from "../../observers/booking.observer.js";
 import { BookingObserver } from "../../observers/booking.observer.js";
 import { BookingError } from "../../domain/errors.js";
@@ -18,18 +19,7 @@ export class BookingsService implements BookingsServiceContract {
 
   async create(userId: string, eventId: string, quantity: number) {
     const result = await this.bookings.transaction(async (tx) => {
-      const [event] = await tx.$queryRawUnsafe<
-        Array<{
-          id: string;
-          availableTickets: number;
-          price: string;
-          date: Date;
-          status: string;
-        }>
-      >(
-        "SELECT id, availableTickets, price, date, status FROM Event WHERE id = ? FOR UPDATE",
-        eventId,
-      );
+      const event = await lockEventForBooking(tx, eventId);
 
       if (!event) {
         throw new BookingError("Event not found", 404);

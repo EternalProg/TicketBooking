@@ -318,6 +318,72 @@ describe("Integration organizer lifecycle (Phase 13)", () => {
     };
   }
 
+  it("should grant the organizer role via token refresh without logging in again", async () => {
+    await registerApplicant();
+    const session = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { email: applicantEmail, password: applicantPassword },
+    });
+    const { accessToken, refreshToken } = session.json() as {
+      accessToken: string;
+      refreshToken: string;
+    };
+    const adminToken = await getAdminToken(app);
+
+    const submitted = await app.inject({
+      method: "POST",
+      url: "/api/me/organizer-request",
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: {},
+    });
+    await app.inject({
+      method: "PATCH",
+      url: `/api/admin/organizer-requests/${submitted.json().id as string}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { decision: "approve" },
+    });
+
+    const renewed = await app.inject({
+      method: "POST",
+      url: "/api/auth/refresh",
+      payload: { refreshToken },
+    });
+    expect(renewed.statusCode).toBe(200);
+    const event = await createEvent(renewed.json().accessToken as string);
+    expect(event.organizerId).not.toBeNull();
+  });
+
+  it("should cancel confirmed bookings when an event is cancelled", async () => {
+    const adminToken = await getAdminToken(app);
+    const userToken = await getAccessToken(app);
+    const event = await createEvent(adminToken, { totalTickets: 10 });
+
+    const booking = await app.inject({
+      method: "POST",
+      url: "/api/bookings",
+      headers: { authorization: `Bearer ${userToken}` },
+      payload: { eventId: event.id, quantity: 3 },
+    });
+    expect(booking.statusCode).toBe(201);
+
+    const cancelled = await app.inject({
+      method: "PUT",
+      url: `/api/events/${event.id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { status: "CANCELLED" },
+    });
+    expect(cancelled.statusCode).toBe(200);
+    expect(cancelled.json().availableTickets).toBe(10);
+
+    const after = await app.inject({
+      method: "GET",
+      url: `/api/bookings/${booking.json().id as string}`,
+      headers: { authorization: `Bearer ${userToken}` },
+    });
+    expect(after.json().status).toBe("CANCELLED");
+  });
+
   it("should submit once, reject a double submit with 409, and report status", async () => {
     await registerApplicant();
     const token = await login(applicantEmail, applicantPassword);

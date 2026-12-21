@@ -35,7 +35,7 @@ export async function categoriesRoutes(
         response: { 200: toJsonSchema(categoryListResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [optionalAuthenticate],
+      onRequest: [optionalAuthenticate],
     },
     controller.list,
   );
@@ -50,7 +50,7 @@ export async function categoriesRoutes(
         response: { 201: toJsonSchema(categoryResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.create,
   );
@@ -66,7 +66,7 @@ export async function categoriesRoutes(
         response: { 200: toJsonSchema(categoryResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.update,
   );
@@ -87,7 +87,7 @@ export async function categoriesRoutes(
         },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.delete,
   );

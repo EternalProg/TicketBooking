@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { ApiError, api, onSessionExpired, tokenStore } from "../lib/api.ts";
+import { ApiError, api, onSessionExpired, renewAccessToken, tokenStore } from "../lib/api.ts";
 
 export type UserRole = "USER" | "ORGANIZER" | "ADMIN";
 
@@ -39,6 +39,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   const refreshProfile = useCallback(async () => {
+    try {
+      await renewAccessToken();
+    } catch {
+      // No valid refresh token: the profile request below re-authenticates or fails.
+    }
     const profile = await api.get<Profile>("/api/auth/me");
     setUser({ id: profile.id, email: profile.email, name: profile.name, role: profile.role });
   }, []);
@@ -130,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// oxlint-disable-next-line react/only-export-components
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within <AuthProvider>");
@@ -137,6 +143,7 @@ export function useAuth(): AuthContextValue {
 }
 
 /** Ukrainian message for any thrown value (ApiError-aware). */
+// oxlint-disable-next-line react/only-export-components
 export function toUserMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   return "Сталася неочікувана помилка. Спробуйте пізніше.";

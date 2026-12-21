@@ -37,7 +37,7 @@ export async function adminRoutes(
         response: { 200: toJsonSchema(statsResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.stats,
   );
@@ -52,7 +52,7 @@ export async function adminRoutes(
         response: { 200: toJsonSchema(summaryResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.summary,
   );
@@ -67,7 +67,7 @@ export async function adminRoutes(
         response: { 200: toJsonSchema(eventReportResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.eventReport,
   );
@@ -81,7 +81,7 @@ export async function adminRoutes(
         response: { 200: toJsonSchema(categoryReportResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.categoryReport,
   );
@@ -96,7 +96,7 @@ export async function adminRoutes(
         response: { 200: toJsonSchema(monthlyReportResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.monthlyReport,
   );
@@ -110,7 +110,7 @@ export async function adminRoutes(
         response: { 200: toJsonSchema(demandReportResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.demandReport,
   );

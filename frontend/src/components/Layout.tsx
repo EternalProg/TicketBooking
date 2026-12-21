@@ -33,7 +33,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <header className="border-b border-charcoal-700 bg-charcoal-900">
         <div className="relative mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-4">
           <Link to="/" className="font-display text-xl tracking-wide">
-            UniTicket<span className="text-gold-400">Booking</span>
+            Ticket<span className="text-gold-400">Booking</span>
           </Link>
 
           <button
@@ -186,8 +186,8 @@ export function Layout({ children }: { children: ReactNode }) {
 
       <footer className="border-t border-charcoal-700 bg-charcoal-900">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-1 px-4 py-6 text-sm text-ivory-500 md:flex-row md:items-center md:justify-between">
-          <p>UniTicketBooking — квитки на університетські події.</p>
-          <p>Навчальний проєкт. Події та бронювання — скоро.</p>
+          <p>TicketBooking — квитки на публічні події.</p>
+          <p>Афіша, бронювання та персональні рекомендації.</p>
         </div>
       </footer>
     </div>

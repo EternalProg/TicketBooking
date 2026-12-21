@@ -234,7 +234,7 @@ describe("Bookings — GET /api/bookings/:id", () => {
       url: "/api/auth/register",
       payload: { email: "other@test.com", password: "other123", name: "Other" },
     });
-    const otherId = registerResp.json().id;
+    expect(registerResp.statusCode).toBe(201);
     const otherLogin = await app.inject({
       method: "POST",
       url: "/api/auth/login",
@@ -342,9 +342,11 @@ describe("Bookings — GET /api/admin/bookings", () => {
       headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json().data.every((b: any) => b.eventId === "test-event-1")).toBe(
-      true,
-    );
+    expect(
+      response
+        .json()
+        .data.every((b: { eventId: string }) => b.eventId === "test-event-1"),
+    ).toBe(true);
   });
 
   it("should filter bookings by status for admin", async () => {
@@ -355,7 +357,9 @@ describe("Bookings — GET /api/admin/bookings", () => {
       headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json().data.every((b: any) => b.status === "CONFIRMED")).toBe(true);
+    expect(
+      response.json().data.every((b: { status: string }) => b.status === "CONFIRMED"),
+    ).toBe(true);
   });
 });
 

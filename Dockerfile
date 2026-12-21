@@ -13,6 +13,8 @@ WORKDIR /app
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/src/generated/prisma ./src/generated/prisma
+COPY --from=builder /app/dist/modules/categories/category-data.js ./src/modules/categories/category-data.js
 COPY --from=builder /app/package.json ./
 COPY prisma.config.ts ./
 COPY scripts/ scripts/
