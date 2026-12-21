@@ -337,7 +337,7 @@ export function EventsPage() {
       <div>
         <h1 className="font-display text-3xl">Події</h1>
         <p className="mt-1 text-sm text-ivory-500">
-          Концерти, лекції та змагання вашого університету.
+          Концерти, виставки, лекції та змагання — обирайте подію до душі.
         </p>
       </div>
 

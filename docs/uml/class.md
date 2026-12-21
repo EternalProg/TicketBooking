@@ -111,5 +111,5 @@ classDiagram
     note for UserInterest "Унікальна пара (userId, categoryId)"
     note for Category "Видалення заблоковано (409 CATEGORY_IN_USE),<br/>якщо є події або інтереси, — лише деактивація"
     note for Event "Життєвий цикл: DRAFT → PUBLISHED|CANCELLED|SUSPENDED;<br/>PUBLISHED → CANCELLED|SUSPENDED;<br/>SUSPENDED → PUBLISHED|DRAFT|CANCELLED (модерація);<br/>CANCELLED — термінальний. Призупинені події<br/>невидимі публічно й не бронюються (409 EVENT_SUSPENDED);<br/>видалення заблоковано (409 EVENT_HAS_BOOKINGS),<br/>якщо є бронювання"
-    note for OrganizerRequest "Одна PENDING-заявка на користувача (409 ORGANIZER_REQUEST_EXISTS);<br/>схвалення → ORGANIZER (потрібен повторний вхід)"
+    note for OrganizerRequest "Одна PENDING-заявка на користувача (409 ORGANIZER_REQUEST_EXISTS);<br/>схвалення → ORGANIZER (токен оновлюється через refresh)"
 ```

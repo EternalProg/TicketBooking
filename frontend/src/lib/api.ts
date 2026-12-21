@@ -1,5 +1,5 @@
 /**
- * Typed fetch client for the UniTicketBooking API.
+ * Typed fetch client for the TicketBooking API.
  *
  * Backend contract (verified in `src/` — frontend never touches it):
  * - Base URL from `VITE_API_URL` (default `http://localhost:3000`), routes under `/api/*`.
@@ -163,6 +163,15 @@ async function refreshAccessToken(): Promise<string> {
     });
   }
   return refreshPromise;
+}
+
+/**
+ * Requests a fresh access token. The server reads the current role from the
+ * database, so this picks up a role change (e.g. an approved organizer
+ * request) without logging out.
+ */
+export async function renewAccessToken(): Promise<void> {
+  await refreshAccessToken();
 }
 
 async function readBodyCode(response: Response): Promise<unknown> {

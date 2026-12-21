@@ -34,7 +34,7 @@ export async function recommendationsRoutes(
         response: { 200: toJsonSchema(recommendationsResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.list,
   );
@@ -48,7 +48,7 @@ export async function recommendationsRoutes(
         response: { 200: toJsonSchema(interestsResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.getInterests,
   );
@@ -64,7 +64,7 @@ export async function recommendationsRoutes(
         response: { 200: toJsonSchema(interestsResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.setInterests,
   );
@@ -85,7 +85,7 @@ export async function recommendationsRoutes(
         },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.setPreferences,
   );

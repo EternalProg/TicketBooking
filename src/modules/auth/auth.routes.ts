@@ -12,6 +12,12 @@ import {
 } from "./auth.schema.js";
 import { toJsonSchema } from "../../lib/schema-helper.js";
 
+export function loginRateLimitKey(request: FastifyRequest): string {
+  const body = request.body as { email?: unknown } | undefined;
+  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+  return `${request.ip}:${email}`;
+}
+
 type AuthenticateHandler = (
   request: FastifyRequest,
   reply: FastifyReply,
@@ -45,7 +51,14 @@ export async function authRoutes(
     `${prefix}/auth/login`,
     {
       config: {
-        rateLimit: { max: 10, timeWindow: "15 minutes" },
+        // Counted per address and account, so people behind one shared IP
+        // do not exhaust each other's attempts; runs after body parsing.
+        rateLimit: {
+          max: 10,
+          timeWindow: "15 minutes",
+          hook: "preHandler",
+          keyGenerator: loginRateLimitKey,
+        },
       },
       schema: {
         tags: ["Auth"],
@@ -87,7 +100,7 @@ export async function authRoutes(
         },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.logout,
   );
@@ -101,7 +114,7 @@ export async function authRoutes(
         response: { 200: toJsonSchema(meResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.me,
   );

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { ApiError, api, onSessionExpired, tokenStore } from "../lib/api.ts";
+import { ApiError, api, onSessionExpired, renewAccessToken, tokenStore } from "../lib/api.ts";
 
 export type UserRole = "USER" | "ORGANIZER" | "ADMIN";
 
@@ -39,6 +39,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   const refreshProfile = useCallback(async () => {
+    try {
+      await renewAccessToken();
+    } catch {
+      // No valid refresh token: the profile request below re-authenticates or fails.
+    }
     const profile = await api.get<Profile>("/api/auth/me");
     setUser({ id: profile.id, email: profile.email, name: profile.name, role: profile.role });
   }, []);

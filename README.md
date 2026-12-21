@@ -1,7 +1,7 @@
-# UniTicketBooking — квитки на публічні події з персональними рекомендаціями
+# TicketBooking — квитки на публічні події з персональними рекомендаціями
 
 Вебсистема керування публічними подіями та бронювання квитків:
-організатори створюють події й дивляться звіти, відвідувачі шукають події,
+організатори створюють власні події, адміністратори переглядають звіти, відвідувачі шукають події,
 бронюють квитки та отримують пояснювані персональні рекомендації.
 
 ## Зміст
@@ -46,8 +46,9 @@
 | Організатор (`ORGANIZER`) | Створення/редагування/публікація/скасування власних подій (`/organizer/events`); призупинені події повертаються в чернетки редагуванням |
 | Адміністратор (`ADMIN`) | Усі події, довідник категорій, звіти й статистика, розгляд заявок (`/admin/requests`), призупинення подій, відкликання ролі |
 
-Роль у JWT фіксується під час входу: ново схвалений організатор має вийти й
-увійти знову, перш ніж `/organizer/events` стане доступним. Потік заявки:
+Роль у JWT фіксується під час видачі токена; сторінка `/organizer` після
+схвалення сама оновлює токен через `POST /api/auth/refresh` (роль читається з
+бази), тож `/organizer/events` відкривається без повторного входу. Потік заявки:
 `POST /api/me/organizer-request` (USER, одна PENDING, 409
 `ORGANIZER_REQUEST_EXISTS`) → `GET /api/me/organizer-request` (власний статус)
 → `PATCH /api/admin/organizer-requests/:id` (`approve|reject`, для відхилення
@@ -154,7 +155,7 @@ flowchart LR
 | `POST /api/me/organizer-request` | USER | заявка на роль організатора (201 `{ message? }`) |
 | `GET /api/me/organizer-request` | користувач | власний статус заявки (404 якщо не подавав) |
 | `GET /api/admin/organizer-requests` | ADMIN | список заявок (`?page&limit&status`) з користувачем і пагінацією |
-| `PATCH /api/admin/organizer-requests/:id` | ADMIN | `{ decision: approve\|reject, reason? }` (схвалення → ORGANIZER, потрібен повторний вхід) |
+| `PATCH /api/admin/organizer-requests/:id` | ADMIN | `{ decision: approve\|reject, reason? }` (схвалення → ORGANIZER; клієнт оновлює токен через refresh) |
 | `POST /api/admin/organizers/:userId/demote` | ADMIN | відкликання ролі → USER (200 `{ userId, role, suspendedEvents }`) |
 | `GET /api/categories` | усі | публічно — лише активні; адмін бачить усі |
 | `POST /api/categories` | ADMIN | створення (slug незмінний, 201) |
@@ -326,8 +327,6 @@ API в Docker виконує `prisma migrate deploy` перед стартом; 
 
 ## Тести
 
-Докази — `docs/test-evidence.md` (заморожено на Phase 8; цифри нижче звідти).
-
 ```bash
 npm run typecheck        # tsc --noEmit
 npm run lint             # eslint src/
@@ -342,17 +341,19 @@ npm --prefix frontend run lint       # oxlint
 
 Що доводить кожен набір:
 
-- **Юніт** (16 файлів, 282 тести): бронювання й повернення місткості,
+- **Юніт** (20 файлів, 347 тестів): бронювання й повернення місткості,
   відмова перепродажу/дубліката (409), реактивація скасованого, скасування за
   межами/всередині 24 год (`BOOKING_CANCEL_WINDOW_CLOSED`), заборони минулих/
   чернеток/скасованих/розпроданих, підлога місткості адміна, детерміновані
   пошук/фільтри/сортування/пагінація, точний рахунок рекомендацій (0.59) й
   українські пояснення, холодний старт.
-- **Покриття**: Statements 92.93% (684/736) · Branches 83.54% (264/316) ·
-  Functions 95.27% (141/148) · Lines 93.22% (661/709).
-- **Інтеграційні** (CI): health, register+login, logout-blacklist, створення/
+- **Покриття**: Statements 94.95% (847/892) · Branches 88.5% (354/400) ·
+  Functions 97.66% (167/171) · Lines 95.23% (820/861).
+- **Інтеграційні** (18 тестів, виконано локально з MySQL і Redis): health, register+login, logout-blacklist, створення/
   оновлення події адміном, бронювання+скасування з реальною місткістю,
-  приховування чернеток, узгодженість звіту, оновлення стратегії після інтересів.
+  приховування чернеток, узгодженість звіту, оновлення стратегії після інтересів,
+  заявки організаторів, оновлення ролі через refresh, скасування бронювань
+  разом зі скасуванням події, власність подій, призупинення й відкликання ролі.
 - Юніт-тести в пісочниці без MySQL/Redis потребують ті ж змінні, що дає CI
   (`DATABASE_URL`, `REDIS_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`),
   інакше 10 файлів аварійно завершуються в `src/config/env.ts` — відома умова
@@ -378,16 +379,16 @@ e2e-тести фронтенда, rate-limit за IP для логіна, ба�
 
 ## English summary
 
-UniTicketBooking is a Ukrainian-first web system for public-event ticketing:
+TicketBooking is a Ukrainian-first web system for public-event ticketing:
 role-based auth (JWT, roles `USER|ORGANIZER|ADMIN`), event lifecycle
 (`DRAFT|PUBLISHED|SUSPENDED|CANCELLED`) with organizer self-service
 (`/organizer/events`) and admin moderation (suspend/restore, application review
-at `/admin/requests`, demote with event suspension; approved organizers must
-re-login), category directory (deactivation instead of deletion),
+at `/admin/requests`, demote with event suspension; the client renews the token after
+approval), category directory (deactivation instead of deletion),
 transactional booking with a 24-hour cancellation cutoff, on-screen admin
 reports (occupancy, popularity, monthly activity, demand bands), and
 explainable weighted recommendations (`0.35/0.20/0.15/0.15/0.10/0.05`,
 popularity cold start).
 Stack: Fastify 5 + Prisma 7 + MySQL 8 + Redis 7 backend, React 19 + Tailwind v4
-frontend, full Docker Compose setup. Tests: 282 unit tests (~93% line
-coverage) + CI integration suite; live API reference at `/docs`.
+frontend, full Docker Compose setup. Tests: 347 unit tests (95.23% measured line
+coverage) + 18 integration tests executed against MySQL and Redis; live API reference at `/docs`.

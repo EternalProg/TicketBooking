@@ -39,7 +39,7 @@ export async function eventsRoutes(
         response: { 200: toJsonSchema(eventListResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [optionalAuthenticate],
+      onRequest: [optionalAuthenticate],
     },
     controller.list,
   );
@@ -55,7 +55,7 @@ export async function eventsRoutes(
         response: { 200: toJsonSchema(eventResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [optionalAuthenticate],
+      onRequest: [optionalAuthenticate],
     },
     controller.getById,
   );
@@ -71,7 +71,7 @@ export async function eventsRoutes(
         response: { 201: toJsonSchema(createEventResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN", "ORGANIZER")],
+      onRequest: [authenticate, authorize("ADMIN", "ORGANIZER")],
     },
     controller.create,
   );
@@ -88,7 +88,7 @@ export async function eventsRoutes(
         response: { 200: toJsonSchema(eventResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN", "ORGANIZER")],
+      onRequest: [authenticate, authorize("ADMIN", "ORGANIZER")],
     },
     controller.update,
   );
@@ -105,7 +105,7 @@ export async function eventsRoutes(
         response: { 200: toJsonSchema(eventResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.suspend,
   );
@@ -125,7 +125,7 @@ export async function eventsRoutes(
         },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN", "ORGANIZER")],
+      onRequest: [authenticate, authorize("ADMIN", "ORGANIZER")],
     },
     controller.delete,
   );

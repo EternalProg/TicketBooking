@@ -135,7 +135,7 @@ export function AdminRequestsPage() {
     try {
       await reviewOrganizerRequest(item.id, "approve");
       setNotice(
-        `Заявку ${item.user.email} схвалено — роль оновиться після повторного входу користувача.`,
+        `Заявку ${item.user.email} схвалено — роль оновиться, щойно користувач відкриє сторінку заявки.`,
       );
       setConfirmKey(null);
       reload();
@@ -194,7 +194,7 @@ export function AdminRequestsPage() {
       <div>
         <h1 className="font-display text-3xl">Заявки організаторів</h1>
         <p className="mt-1 text-sm text-ivory-500">
-          Схвалення надає роль ORGANIZER (користувач має увійти знову); відхилення
+          Схвалення надає роль ORGANIZER (сесія користувача оновлюється автоматично); відхилення
           потребує причини; відкликання ролі призупиняє активні події власника.
         </p>
       </div>
@@ -336,7 +336,7 @@ export function AdminRequestsPage() {
                         ) : null}
                         {confirmKey === `${item.id}:approve` ? (
                           <ConfirmActions
-                            label={`Схвалити заявку ${item.user.email}? Користувач стане організатором після повторного входу.`}
+                            label={`Схвалити заявку ${item.user.email}? Користувач стане організатором.`}
                             confirmLabel="Схвалити"
                             pending={acting}
                             onConfirm={() => void handleApprove(item)}

@@ -40,7 +40,7 @@ flowchart TD
     Review{"Рішення адміна?"}
     NeedReason["Причина обов'язкова<br/>400 ORGANIZER_REQUEST_REASON_REQUIRED"]
     Rejected(["REJECTED + reason"])
-    Approved(["APPROVED → роль ORGANIZER<br/>потрібен повторний вхід (JWT)"])
+    Approved(["APPROVED → роль ORGANIZER<br/>токен оновлюється через refresh"])
 
     StartOrg --> SendApply --> HasPending
     HasPending -- "Так" --> DenyApply

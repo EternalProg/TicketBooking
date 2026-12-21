@@ -27,3 +27,21 @@ describe("rate limiting", () => {
     await app.close();
   });
 });
+
+describe("login rate-limit key", () => {
+  it("separates accounts behind one address and ignores email case", async () => {
+    const { loginRateLimitKey } = await import("../../modules/auth/auth.routes.js");
+    const request = (email: unknown) =>
+      ({ ip: "10.0.0.1", body: { email } }) as unknown as Parameters<
+        typeof loginRateLimitKey
+      >[0];
+
+    expect(loginRateLimitKey(request("Anna@Example.com "))).toBe(
+      "10.0.0.1:anna@example.com",
+    );
+    expect(loginRateLimitKey(request("bob@example.com"))).not.toBe(
+      loginRateLimitKey(request("anna@example.com")),
+    );
+    expect(loginRateLimitKey(request(undefined))).toBe("10.0.0.1:");
+  });
+});

@@ -38,7 +38,7 @@ export async function organizerRoutes(
         response: { 201: toJsonSchema(organizerRequestResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.submit,
   );
@@ -52,7 +52,7 @@ export async function organizerRoutes(
         response: { 200: toJsonSchema(organizerRequestResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.myRequest,
   );
@@ -68,7 +68,7 @@ export async function organizerRoutes(
         response: { 200: toJsonSchema(organizerRequestListResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.list,
   );
@@ -85,7 +85,7 @@ export async function organizerRoutes(
         response: { 200: toJsonSchema(organizerRequestResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.review,
   );
@@ -101,7 +101,7 @@ export async function organizerRoutes(
         response: { 200: toJsonSchema(demoteOrganizerResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.demote,
   );

@@ -1,4 +1,4 @@
-# UniTicketBooking — Frontend
+# TicketBooking — Frontend
 
 Vite + React + TypeScript + Tailwind CSS (v4) + React Router. Ukrainian-first,
 luxury-minimal UI shell with a working auth flow (register / login / logout /

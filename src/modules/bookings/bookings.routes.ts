@@ -35,7 +35,7 @@ export async function bookingsRoutes(
         response: { 201: toJsonSchema(bookingResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("USER", "ADMIN", "ORGANIZER")],
+      onRequest: [authenticate, authorize("USER", "ADMIN", "ORGANIZER")],
     },
     controller.create,
   );
@@ -50,7 +50,7 @@ export async function bookingsRoutes(
         response: { 200: toJsonSchema(bookingListResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.listMine,
   );
@@ -65,7 +65,7 @@ export async function bookingsRoutes(
         response: { 200: toJsonSchema(bookingResponseSchema) },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.getById,
   );
@@ -88,7 +88,7 @@ export async function bookingsRoutes(
         },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate],
+      onRequest: [authenticate],
     },
     controller.cancel,
   );
@@ -151,7 +151,7 @@ export async function bookingsRoutes(
         },
         security: [{ bearerAuth: [] }],
       },
-      preHandler: [authenticate, authorize("ADMIN")],
+      onRequest: [authenticate, authorize("ADMIN")],
     },
     controller.listAll,
   );

@@ -293,11 +293,29 @@ export class PrismaEventRepository implements EventRepository {
       updateData.suspendReason = data.suspendReason;
     }
 
-    const event = await prisma.event.update({
-      where: { id },
-      data: updateData,
-      include: EVENT_INCLUDE,
-    });
+    // Cancelling an event closes its confirmed bookings in the same transaction,
+    // so a cancelled event never keeps confirmed bookings (or revenue in reports).
+    const event =
+      data.status === "CANCELLED"
+        ? await prisma.$transaction(async (tx) => {
+            await tx.booking.updateMany({
+              where: { eventId: id, status: "CONFIRMED" },
+              data: { status: "CANCELLED" },
+            });
+            return tx.event.update({
+              where: { id },
+              data: {
+                ...updateData,
+                availableTickets: data.totalTickets ?? current.totalTickets,
+              },
+              include: EVENT_INCLUDE,
+            });
+          })
+        : await prisma.event.update({
+            where: { id },
+            data: updateData,
+            include: EVENT_INCLUDE,
+          });
 
     const soldByEventId = await fetchConfirmedSoldTickets([event.id]);
     return serializeEvent(event, soldByEventId.get(event.id) ?? 0);

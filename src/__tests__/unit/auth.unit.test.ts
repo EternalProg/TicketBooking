@@ -165,20 +165,20 @@ async function getAccessTokenFromLogin(): Promise<string> {
 describe("authorize middleware", () => {
   it("should return 401 when no user is present", async () => {
     let statusCode = 0;
-    let sentBody: any = null;
+    let sentBody: unknown = null;
     const request = { user: undefined };
     const reply = {
       status: (code: number) => {
         statusCode = code;
         return reply;
       },
-      send: (body: any) => {
+      send: (body: unknown) => {
         sentBody = body;
       },
     };
 
     const handler = authorize("ADMIN");
-    await handler(request as any, reply as any);
+    await handler(...([request, reply] as unknown as Parameters<typeof handler>));
 
     expect(statusCode).toBe(401);
     expect(sentBody).toEqual({
@@ -190,20 +190,20 @@ describe("authorize middleware", () => {
 
   it("should return 403 when user role is not allowed", async () => {
     let statusCode = 0;
-    let sentBody: any = null;
+    let sentBody: unknown = null;
     const request = { user: { role: "USER" } };
     const reply = {
       status: (code: number) => {
         statusCode = code;
         return reply;
       },
-      send: (body: any) => {
+      send: (body: unknown) => {
         sentBody = body;
       },
     };
 
     const handler = authorize("ADMIN");
-    await handler(request as any, reply as any);
+    await handler(...([request, reply] as unknown as Parameters<typeof handler>));
 
     expect(statusCode).toBe(403);
     expect(sentBody).toEqual({
@@ -224,7 +224,7 @@ describe("authorize middleware", () => {
     };
 
     const handler = authorize("ADMIN");
-    await handler(request as any, reply as any);
+    await handler(...([request, reply] as unknown as Parameters<typeof handler>));
 
     expect(called).toBe(false);
   });

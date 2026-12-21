@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   cacheEventList: vi.fn(),
   getCachedEvent: vi.fn(),
   cacheEvent: vi.fn(),
+  eventUpdate: vi.fn(),
+  bookingUpdateMany: vi.fn(),
 }));
 
 const {
@@ -22,8 +24,13 @@ const {
 
 vi.mock("../../../src/lib/prisma.js", () => ({
   prisma: {
-    event: { findMany: mocks.findMany, count: mocks.count },
+    event: { findMany: mocks.findMany, count: mocks.count, update: mocks.eventUpdate },
     booking: { groupBy: mocks.bookingGroupBy },
+    $transaction: (fn: (tx: unknown) => unknown) =>
+      fn({
+        event: { update: mocks.eventUpdate },
+        booking: { updateMany: mocks.bookingUpdateMany },
+      }),
   },
 }));
 
@@ -254,5 +261,46 @@ describe("PrismaEventRepository.list — discovery query mapping", () => {
     expect(keyA).toMatchObject({ requesterId: "org-1" });
     expect(keyB).toMatchObject({ requesterId: "org-2" });
     expect(keyA).not.toEqual(keyB);
+  });
+});
+
+describe("PrismaEventRepository.update — cancellation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.bookingGroupBy.mockResolvedValue([]);
+    mocks.eventUpdate.mockResolvedValue(makeEvent("e1", { status: "CANCELLED" }));
+    mocks.bookingUpdateMany.mockResolvedValue({ count: 2 });
+  });
+
+  it("cancels confirmed bookings and restores capacity in one transaction", async () => {
+    const repository = new PrismaEventRepository();
+    await repository.update(
+      "e1",
+      { status: "CANCELLED" },
+      { totalTickets: 100, availableTickets: 97 },
+    );
+
+    expect(mocks.bookingUpdateMany).toHaveBeenCalledWith({
+      where: { eventId: "e1", status: "CONFIRMED" },
+      data: { status: "CANCELLED" },
+    });
+    expect(mocks.eventUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "e1" },
+        data: expect.objectContaining({ status: "CANCELLED", availableTickets: 100 }),
+      }),
+    );
+  });
+
+  it("does not touch bookings for other status changes", async () => {
+    const repository = new PrismaEventRepository();
+    await repository.update(
+      "e1",
+      { status: "PUBLISHED" },
+      { totalTickets: 100, availableTickets: 97 },
+    );
+
+    expect(mocks.bookingUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.eventUpdate).toHaveBeenCalledTimes(1);
   });
 });
