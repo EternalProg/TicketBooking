@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { toUserMessage } from "../../auth/AuthContext.tsx";
 import {
@@ -104,6 +104,7 @@ function draftFromEvent(event: EventItem): EventFormDraft {
 function validateDraft(
   draft: EventFormDraft,
   categories: Category[],
+  editing: EventItem | null,
 ): { errors: Partial<Record<keyof EventFormDraft, string>>; isoDate: string | null } {
   const errors: Partial<Record<keyof EventFormDraft, string>> = {};
   if (draft.title.trim() === "") errors.title = "Вкажіть назву події.";
@@ -112,7 +113,11 @@ function validateDraft(
   const isoDate = draft.date.trim() === "" ? null : datetimeLocalToIso(draft.date.trim());
   if (isoDate === null) {
     errors.date = "Вкажіть коректні дату й час події.";
-  } else if (draft.status === "PUBLISHED" && new Date(isoDate).getTime() <= Date.now()) {
+  } else if (
+    draft.status === "PUBLISHED" &&
+    (editing === null || editing.status !== "PUBLISHED") &&
+    new Date(isoDate).getTime() <= Date.now()
+  ) {
     errors.date = "Неможливо опублікувати подію з датою у минулому.";
   }
   const total = Number(draft.totalTickets);
@@ -208,6 +213,7 @@ export function AdminEventsPage({ scope = "all" }: { scope?: "all" | "own" } = {
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
 
   const [formOpen, setFormOpen] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<EventItem | null>(null);
   const [draft, setDraft] = useState<EventFormDraft>({ ...EMPTY_FORM });
   const [formErrors, setFormErrors] = useState<Partial<Record<keyof EventFormDraft, string>>>({});
@@ -278,6 +284,12 @@ export function AdminEventsPage({ scope = "all" }: { scope?: "all" | "own" } = {
     setRetryCount((c) => c + 1);
   }
 
+  function scrollToForm(): void {
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
   function openCreate(): void {
     setEditing(null);
     setDraft({ ...EMPTY_FORM });
@@ -285,6 +297,7 @@ export function AdminEventsPage({ scope = "all" }: { scope?: "all" | "own" } = {
     setFormError(null);
     setFormSuccess(null);
     setFormOpen(true);
+    scrollToForm();
   }
 
   function openEdit(event: EventItem): void {
@@ -294,6 +307,7 @@ export function AdminEventsPage({ scope = "all" }: { scope?: "all" | "own" } = {
     setFormError(null);
     setFormSuccess(null);
     setFormOpen(true);
+    scrollToForm();
   }
 
   function set<K extends keyof EventFormDraft>(key: K, value: EventFormDraft[K]): void {
@@ -302,7 +316,7 @@ export function AdminEventsPage({ scope = "all" }: { scope?: "all" | "own" } = {
 
   async function handleSubmit(e: FormEvent): Promise<void> {
     e.preventDefault();
-    const { errors, isoDate } = validateDraft(draft, categories ?? []);
+    const { errors, isoDate } = validateDraft(draft, categories ?? [], editing);
     setFormErrors(errors);
     if (Object.keys(errors).length > 0 || isoDate === null) return;
     setSaving(true);
@@ -438,6 +452,7 @@ export function AdminEventsPage({ scope = "all" }: { scope?: "all" | "own" } = {
       </div>
 
       {formOpen ? (
+        <div ref={formRef} className="scroll-mt-6">
         <Card title={editing === null ? "Нова подія" : `Редагування: ${editing.title}`}>
           <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-4">
             <Input
@@ -570,6 +585,7 @@ export function AdminEventsPage({ scope = "all" }: { scope?: "all" | "own" } = {
             </div>
           </form>
         </Card>
+        </div>
       ) : null}
 
       {isLoading ? (
