@@ -67,6 +67,7 @@ export interface EventsServiceContract {
     availability?: "available" | "sold-out";
     sort?: "date" | "price" | "popularity" | "availability";
     order?: "asc" | "desc";
+    scope?: "public" | "own";
     isAdmin?: boolean;
     requester?: EventRequester;
   }): Promise<{

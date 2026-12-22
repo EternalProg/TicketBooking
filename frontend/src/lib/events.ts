@@ -71,6 +71,7 @@ export interface EventListParams {
   availability?: EventAvailability;
   sort?: EventSortField;
   order?: EventSortOrder;
+  scope?: "public" | "own";
 }
 
 export interface EventListResponse {
@@ -106,6 +107,7 @@ export function listEvents(params: EventListParams): Promise<EventListResponse> 
   if (params.availability) query.set("availability", params.availability);
   if (params.sort) query.set("sort", params.sort);
   if (params.order) query.set("order", params.order);
+  if (params.scope) query.set("scope", params.scope);
   const suffix = query.size > 0 ? `?${query.toString()}` : "";
   return api.get<EventListResponse>(`/api/events${suffix}`);
 }

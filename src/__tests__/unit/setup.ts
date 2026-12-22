@@ -362,11 +362,14 @@ class FakeEventsService implements EventsServiceContract {
     availability?: "available" | "sold-out";
     sort?: "date" | "price" | "popularity" | "availability";
     order?: "asc" | "desc";
+    scope?: "public" | "own";
     isAdmin?: boolean;
     requester?: EventRequester;
   }) {
-    const isAdmin = params.isAdmin === true;
-    const isOwnerScope = !isAdmin && params.requester?.role === "ORGANIZER";
+    const forcePublic = params.scope === "public";
+    const isAdmin = !forcePublic && params.isAdmin === true;
+    const isOwnerScope =
+      !forcePublic && !isAdmin && params.requester?.role === "ORGANIZER";
     let events = [...this.store.events.values()];
 
     if (isAdmin) {

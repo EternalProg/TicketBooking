@@ -248,7 +248,7 @@ export function EventsPage() {
     if (validationError) return;
     let cancelled = false;
     const params = JSON.parse(requestKey) as AppliedFilters;
-    listEvents(params)
+    listEvents({ ...params, scope: "public" })
       .then((res) => {
         if (cancelled) return;
         setResult({

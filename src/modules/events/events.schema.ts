@@ -92,6 +92,7 @@ export const eventListQuerySchema = z
     availability: z.enum(["available", "sold-out"]).optional(),
     sort: z.enum(["date", "price", "popularity", "availability"]).optional(),
     order: z.enum(["asc", "desc"]).default("asc"),
+    scope: z.enum(["public", "own"]).optional(),
   })
   .refine(
     (data) => {
